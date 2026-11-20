@@ -281,6 +281,154 @@ const Mission gtf_missions[] = {
         .step_count = 2,
         .reward = 5000,
     },
+
+    // Chapter 4: Old Debts.
+    {
+        .title = "Ashes",
+        .start = "Fernsehturm",
+        .pages = {"CHAPTER 4\n\nOld Debts.",
+                  "Business is booming\nuntil the garage burns\ndown. The note says:\n\"Ostkreuz is back.\"",
+                  "Two arsonists are still\nwatching from Moabit.\nDario hands you a\npistol."},
+        .steps = {GOTO("Moabit", "Check the garage"),
+                  {.type = StepKill, .place = "Moabit", .text = "Take out the arsonists", .value = 2}},
+        .step_count = 2,
+        .reward = 900,
+        .weapon = WeaponPistol,
+        .ammo = 40,
+    },
+    {
+        .title = "Burn Notice",
+        .start = "Moabit",
+        .pages = {"Their leader, Mira\nBrandt, drives a black\nOstblitz. It's parked\nat Warschauer Strasse.",
+                  "Return the favour.\nThree rockets should\ndo it."},
+        .steps = {{.type = StepDestroyCar, .place = "Warschauer Strasse", .text = "Blow up the Ostblitz", .value = GTF_MODEL_OSTBLITZ},
+                  {.type = StepLoseCops, .text = "Lose the cops", .set_wanted = 2, .hint = ShopSpray + 1}},
+        .step_count = 2,
+        .reward = 1000,
+        .weapon = WeaponRocket,
+        .ammo = 3,
+    },
+    {
+        .title = "Cash Run",
+        .start = "Warschauer Strasse",
+        .pages = {"Rebuilding costs money.\nDario: \"Quick cash. Two\ntills, any Imbiss or\nWaffen Kurt.\"",
+                  "\"Then meet me at\nKottbusser Tor. Don't\nbring the cops.\""},
+        .steps = {{.type = StepRob, .text = "Rob two tills", .value = 2, .hint = ShopFood + 1},
+                  {.type = StepLoseCops, .text = "Lose the cops", .hint = ShopSpray + 1},
+                  GOTO("Kottbusser Tor", "Meet at Kottbusser Tor")},
+        .step_count = 3,
+        .reward = 1100,
+        .weapon = WeaponPistol,
+        .ammo = 30,
+    },
+    {
+        .title = "Hold the Field",
+        .start = "Kottbusser Tor",
+        .pages = {"Mira tipped off the\npolice. They are coming\nfor you at Tempelhofer\nFeld.",
+                  "No way out. Hold on for\na minute until Dario's\nvan gets there. Armor\nand an SMG help."},
+        .steps = {GOTO("Tempelhofer Feld", "Go to Tempelhofer Feld"),
+                  {.type = StepSurvive, .text = "Hold out!", .time_limit = 60, .set_wanted = 4}},
+        .step_count = 2,
+        .reward = 1300,
+        .weapon = WeaponSMG,
+        .ammo = 99,
+        .armor = 100,
+    },
+    {
+        .title = "Bridge Run",
+        .start = "East Side Gallery",
+        .pages = {"Mira's courier crosses\nthree Spree bridges\nevery evening.",
+                  "Beat him to all three:\nOberbaumbruecke,\nJannowitzbruecke and\nthe Museumsinsel."},
+        .steps = {{.type = StepStealCar, .text = "Grab a fast car"},
+                  {.type = StepGoto, .place = "Oberbaumbruecke", .text = "Bridge 1/3", .time_limit = 40, .need_car = true},
+                  {.type = StepGoto, .place = "Jannowitzbruecke", .text = "Bridge 2/3", .time_limit = 45, .need_car = true},
+                  {.type = StepGoto, .place = "Museumsinsel", .text = "Bridge 3/3", .time_limit = 40, .need_car = true}},
+        .step_count = 4,
+        .reward = 1000,
+    },
+    {
+        .title = "Undercover",
+        .start = "Museumsinsel",
+        .pages = {"Mira meets a corrupt\nofficial at Ostbahnhof.\nHe drives a white\nDirektor.",
+                  "Steal his car, show up\nin it and they'll never\nsuspect. Not a scratch:\n90% or better."},
+        .steps = {{.type = StepStealModel, .place = "Alexanderplatz", .text = "Steal the Direktor", .value = GTF_MODEL_DIREKTOR},
+                  {.type = StepGoto, .place = "Ostbahnhof", .text = "Drive it to Ostbahnhof", .need_car = true, .min_health = 90}},
+        .step_count = 2,
+        .reward = 1100,
+    },
+    {
+        .title = "Lake Chase",
+        .start = "Schloss Koepenick",
+        .pages = {"Mira's money man\nescapes by boat down\nthe Dahme.",
+                  "A Havel Jet is moored\nat Schloss Koepenick.\nCatch him at the\nSchmoeckwitz pier."},
+        .steps = {{.type = StepStealModel, .place = "Schloss Koepenick", .text = "Take the Havel Jet", .value = GTF_MODEL_HAVEL_JET},
+                  {.type = StepGoto, .place = "Schmoeckwitz", .text = "Race to Schmoeckwitz", .time_limit = 150, .set_wanted = 3, .vehicle = GTF_KIND_BOAT + 1},
+                  {.type = StepLoseCops, .text = "Lose the cops", .set_wanted = 2}},
+        .step_count = 3,
+        .reward = 1300,
+    },
+    {
+        .title = "Air Support",
+        .start = "Olympiastadion",
+        .pages = {"Mira bought herself a\npolice helicopter. Or\nat least its pilot.",
+                  "Six rockets. Bring it\ndown before it brings\nyou down."},
+        .steps = {{.type = StepDownHeli, .text = "Shoot down the chopper", .set_wanted = 4},
+                  {.type = StepLoseCops, .text = "Lose the cops", .set_wanted = 2}},
+        .step_count = 2,
+        .reward = 1400,
+        .weapon = WeaponRocket,
+        .ammo = 6,
+        .armor = 50,
+    },
+    {
+        .title = "Gardens",
+        .start = "Marzahn",
+        .pages = {"Mira hides out at the\nGaerten der Welt with\ntwo bodyguards.",
+                  "Dario: \"Shotgun. Close\nrange. Make it quick.\""},
+        .steps = {{.type = StepKill, .place = "Gaerten der Welt", .text = "Take out Mira's guards", .value = 3}},
+        .step_count = 1,
+        .reward = 1800,
+        .weapon = WeaponShotgun,
+        .ammo = 40,
+        .armor = 50,
+    },
+    {
+        .title = "Iron Rain",
+        .start = "Flughafen Tempelhof",
+        .pages = {"Mira escaped and called\nin her last favour: an\narmy tank at the old\nairport.",
+                  "Ten rockets. Then\nregroup at the\nViktoriapark."},
+        .steps = {{.type = StepDestroyTank, .text = "Destroy the tank", .set_wanted = 5},
+                  GOTO("Viktoriapark", "Regroup at Viktoriapark")},
+        .step_count = 2,
+        .reward = 1800,
+        .weapon = WeaponRocket,
+        .ammo = 10,
+        .armor = 100,
+    },
+    {
+        .title = "The Vault",
+        .start = "Viktoriapark",
+        .pages = {"Mira's cash is moving\nin a Lieferblitz van\nfrom Potsdamer Platz.",
+                  "Steal the van and get\nit to the Spandauer\nZitadelle. The money\nis your new garage."},
+        .steps = {{.type = StepStealModel, .place = "Potsdamer Platz", .text = "Steal the cash van", .value = GTF_MODEL_LIEFERBLITZ},
+                  {.type = StepGoto, .place = "Spandauer Zitadelle", .text = "Get it to the Zitadelle", .time_limit = 240, .set_wanted = 4, .need_car = true, .min_health = 40}},
+        .step_count = 2,
+        .reward = 2500,
+        .armor = 100,
+    },
+    {
+        .title = "Last Word",
+        .start = "Spandauer Zitadelle",
+        .pages = {"Broke and alone, Mira\nwants one last meeting\nat the Brandenburger\nTor.",
+                  "It's a trap, of course.\nEvery cop she still\nowns is coming. Hold\nthe gate."},
+        .steps = {GOTO("Brandenburger Tor", "Go to Brandenburger Tor"),
+                  {.type = StepSurvive, .text = "Hold the gate!", .time_limit = 45, .set_wanted = 5}},
+        .step_count = 2,
+        .reward = 6000,
+        .weapon = WeaponSMG,
+        .ammo = 99,
+        .armor = 100,
+    },
 };
 
 const uint8_t gtf_mission_count = sizeof(gtf_missions) / sizeof(gtf_missions[0]);
@@ -325,8 +473,34 @@ void gtf_story_open(GTFGame* game) {
     game->state = GameStateBriefing;
 }
 
+static int pier_named(GTFGame* game, const char* name) {
+    int best = -1;
+    float best_d = 0;
+    for(int i = 0; i < GTF_PIER_COUNT; i++) {
+        if(strcmp(gtf_piers[i].name, name) != 0) continue;
+        float d = gtf_dist_sq(game->player.x, game->player.y, gtf_piers[i].tx * TILE_SIZE, gtf_piers[i].ty * TILE_SIZE);
+        if(best < 0 || d < best_d) {
+            best = i;
+            best_d = d;
+        }
+    }
+    return best;
+}
+
+// Where a step's place really is: a named pier for boat steps, otherwise the landmark.
+static void step_place(GTFGame* game, const MissionStep* s, float* x, float* y) {
+    if(game->story.pier >= 0) {
+        *x = (float)(gtf_piers[game->story.pier].tx * TILE_SIZE + TILE_SIZE / 2);
+        *y = (float)(gtf_piers[game->story.pier].ty * TILE_SIZE + TILE_SIZE / 2);
+        return;
+    }
+    gtf_place_xy(s->place, x, y);
+}
+
 static void begin_step(GTFGame* game) {
     const MissionStep* s = current_step(game);
+    game->story.pier = (s->place && s->vehicle == GTF_KIND_BOAT + 1) ? (int16_t)pier_named(game, s->place) : -1;
+    game->story.base = game->stats.stores_robbed;
     game->story.timer = s->time_limit * TICKS_PER_SECOND;
     game->story.target_spawned = false;
     game->story.kills = 0;
@@ -347,6 +521,7 @@ void gtf_story_start_mission(GTFGame* game) {
         game->player.weapon = m->weapon;
         game->player.ammo[m->weapon] = m->ammo;
     }
+    game->player.armor = m->armor;
     game->story.step = 0;
     game->story.reward = m->reward;
     begin_step(game);
@@ -431,6 +606,7 @@ bool gtf_story_target(GTFGame* game, float* x, float* y) {
         *y = game->tank.y;
         return true;
     case StepStealModel:
+    case StepDestroyCar:
         if(game->story.target_car >= 0 && game->cars[game->story.target_car].active) {
             *x = game->cars[game->story.target_car].x;
             *y = game->cars[game->story.target_car].y;
@@ -453,7 +629,7 @@ bool gtf_story_target(GTFGame* game, float* x, float* y) {
         break;
     }
     if(s->place) {
-        gtf_place_xy(s->place, x, y);
+        step_place(game, s, x, y);
         return true;
     }
     return shop_hint(s, game, x, y);
@@ -484,13 +660,17 @@ void gtf_story_tick(GTFGame* game) {
     }
 
     if(game->story.timer > 0 && --game->story.timer == 0) {
-        gtf_story_fail(game, "Too slow!");
+        if(s->type == StepSurvive) {
+            complete_step(game);
+        } else {
+            gtf_story_fail(game, "Too slow!");
+        }
         return;
     }
 
     float tx = 0, ty = 0;
-    if(s->place) gtf_place_xy(s->place, &tx, &ty);
-    float radius = s->vehicle == GTF_KIND_BOAT + 1 ? BOAT_ARRIVE_RADIUS : ARRIVE_RADIUS;
+    if(s->place) step_place(game, s, &tx, &ty);
+    float radius = (s->vehicle == GTF_KIND_BOAT + 1 && game->story.pier < 0) ? BOAT_ARRIVE_RADIUS : ARRIVE_RADIUS;
     bool near = s->place && gtf_dist_sq(p->x, p->y, tx, ty) < radius * radius;
     bool needs_vehicle = s->need_car || s->vehicle;
 
@@ -509,10 +689,22 @@ void gtf_story_tick(GTFGame* game) {
         if(car_good_enough(game, s)) complete_step(game);
         break;
     case StepStealModel:
+    case StepDestroyCar:
         if(game->story.target_car < 0 && gtf_dist_sq(p->x, p->y, tx, ty) < TARGET_SPAWN_RADIUS * TARGET_SPAWN_RADIUS) {
             game->story.target_car = (int8_t)gtf_spawn_parked_car(game, s->value, tx, ty);
         }
-        if(car_good_enough(game, s)) complete_step(game);
+        if(s->type == StepStealModel && car_good_enough(game, s)) complete_step(game);
+        if(s->type == StepDestroyCar && game->story.target_car >= 0) {
+            const Car* car = &game->cars[game->story.target_car];
+            if(!car->active || car->fire) complete_step(game);
+        }
+        break;
+    case StepRob:
+        if(game->stats.stores_robbed - game->story.base >= s->value) complete_step(game);
+        break;
+    case StepSurvive:
+        // The heat doesn't let up until the timer runs out.
+        if(p->wanted_level < s->set_wanted) gtf_set_wanted(game, s->set_wanted);
         break;
     case StepLoseCops:
         if(p->wanted_level == 0) complete_step(game);

@@ -242,6 +242,8 @@ typedef struct {
     uint8_t kills;
     uint8_t downed; // helicopter and tank destroyed during the current step
     int8_t target_car; // car spawned for the current step, or -1
+    int16_t pier; // pier a boat step heads for, or -1
+    uint16_t base; // counter value when the step began (robberies)
     const char* fail_reason;
     int reward;
 } Story;

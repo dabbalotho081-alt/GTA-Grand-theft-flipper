@@ -12,6 +12,9 @@ typedef enum {
     StepDownHeli,
     StepDestroyTank,
     StepStealModel, // a specific model (`value`) is parked near place; get into it
+    StepSurvive, // stay alive until the timer runs out
+    StepDestroyCar, // a specific model (`value`) is parked near place; wreck it
+    StepRob, // rob `value` tills
 } StepType;
 
 typedef struct {
@@ -40,6 +43,7 @@ typedef struct {
     uint16_t cash; // money in your pocket at the start
     WeaponType weapon; // weapon handed over at the start
     uint8_t ammo;
+    uint8_t armor;
 } Mission;
 
 extern const Mission gtf_missions[];

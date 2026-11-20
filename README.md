@@ -49,10 +49,12 @@ Terminal 1.
 
 ## Modes
 
-**Story mode** is a 24-mission campaign in three chapters. In Chapter 1, Kai arrives at Hauptbahnhof
+**Story mode** is a 36-mission campaign in four chapters. In Chapter 1, Kai arrives at Hauptbahnhof
 broke, runs jobs for Frau Lindner's kiosk empire, takes on the rival Ostkreuz crew, and ends up
 fleeing the city from BER. In Chapter 2, Kai comes back a year later to settle things with Lindner.
 In Chapter 3, Kai and Dario start Spree Motors, a car export business, and steal to order.
+In Chapter 4, someone burns the garage down: the Ostkreuz crew is back under Mira Brandt, and Kai
+has to take them apart piece by piece.
 
 | # | Mission | Goal |
 |---|---------|------|
@@ -82,10 +84,24 @@ In Chapter 3, Kai and Dario start Spree Motors, a car export business, and steal
 | 22 | Shortcut | Race the Kiezrad 125 through the Tiergarten to the Siegessaeule and the Zoo |
 | 23 | The Collector | Take out the collector and his two bodyguards at Schloss Charlottenburg |
 | 24 | Export Empire | Steal the Hyperion at Potsdamer Platz and get it to BER, at least half intact, with 5 stars |
+| | **Chapter 4** | |
+| 25 | Ashes | Check the burnt garage in Moabit and take out the two arsonists |
+| 26 | Burn Notice | Blow up Mira's Ostblitz at Warschauer Strasse with 3 rockets, then lose the cops |
+| 27 | Cash Run | Rob two tills (any Imbiss or Waffen Kurt), lose the cops, meet at Kottbusser Tor |
+| 28 | Hold the Field | Survive 60 seconds at Tempelhofer Feld with 4 stars (armor and SMG provided) |
+| 29 | Bridge Run | Grab a car and race over the Oberbaumbruecke, Jannowitzbruecke and Museumsinsel |
+| 30 | Undercover | Steal the Direktor at Alexanderplatz and bring it to the Ostbahnhof at 90%+ |
+| 31 | Lake Chase | Take a Havel Jet at Schloss Koepenick and race down the Dahme to the Schmoeckwitz pier |
+| 32 | Air Support | Shoot down Mira's helicopter with 6 rockets, then lose the cops |
+| 33 | Gardens | Take out Mira's three guards at the Gaerten der Welt with a shotgun |
+| 34 | Iron Rain | Destroy the tank at Flughafen Tempelhof with 10 rockets, regroup at the Viktoriapark |
+| 35 | The Vault | Steal the cash van at Potsdamer Platz and get it to the Spandauer Zitadelle in 4 minutes with 4 stars |
+| 36 | Last Word | Hold the Brandenburger Tor for 45 seconds against a 5-star manhunt |
 
 Each mission opens with a briefing. During play, an arrow points to the objective (a place, a
-target, the helicopter or tank, or the nearest shop you need) and a timer shows when one is running.
-Some missions hand you cash or a weapon at the start. If you fail, OK retries the mission. Progress is saved to the SD card, so the
+target, a car to steal or wreck, a pier, the helicopter or tank, or the nearest shop you need) and a timer shows when one is running.
+Some missions hand you cash, a weapon or body armor at the start. In survival missions the heat
+never drops: stay alive until the timer runs out. If you fail, OK retries the mission. Progress is saved to the SD card, so the
 menu picks up where you left off.
 
 **Classic mode** is free roam: cause trouble anywhere in Berlin and run up your money.
@@ -306,6 +322,8 @@ The same script holds the list of car models and generates `gtf_cars.c`.
 ![Odd jobs, damage, bikes, boats and weather](docs/extras.png)
 
 ![More jobs and Chapter 3](docs/chapter3.png)
+
+![Chapter 4: Old Debts](docs/chapter4.png)
 
 ## Building
 
