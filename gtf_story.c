@@ -1,5 +1,6 @@
 #include "gtf_story.h"
 #include "gtf_shops.h"
+#include "gtf_extras.h"
 
 #include <storage/storage.h>
 
@@ -309,6 +310,7 @@ void gtf_story_next(GTFGame* game) {
         return;
     }
     save(next);
+    gtf_extras_save(game);
     game->story.saved = next;
     game->story.mission = next;
     game->story.page = 0;
@@ -362,7 +364,7 @@ bool gtf_story_target(GTFGame* game, float* x, float* y) {
     case StepKill:
         if(game->story.target_spawned) {
             for(int i = 0; i < MAX_NPCS; i++) {
-                if(game->npcs[i].active && game->npcs[i].is_target) {
+                if(game->npcs[i].active && game->npcs[i].role == NpcRoleTarget) {
                     *x = game->npcs[i].x;
                     *y = game->npcs[i].y;
                     return true;

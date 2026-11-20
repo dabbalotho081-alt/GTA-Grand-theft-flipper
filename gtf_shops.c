@@ -1,5 +1,6 @@
 #include "gtf_shops.h"
 #include "gtf_property.h"
+#include "gtf_extras.h"
 
 #include <storage/storage.h>
 
@@ -68,10 +69,12 @@ static void shop_xy(int i, float* x, float* y) {
     *y = (float)(gtf_shops[i].ty * TILE_SIZE + TILE_SIZE / 2);
 }
 
+// A respray clears your stars and fixes any damage.
 static void respray(GTFGame* game) {
     Player* p = &game->player;
-    if(p->wanted_level == 0) {
-        gtf_show_message(game, "No heat on you");
+    Car* car = &game->cars[p->car_index];
+    if(p->wanted_level == 0 && car->health >= 100 && !car->fire) {
+        gtf_show_message(game, "No heat, no damage");
         return;
     }
     if(p->money < RESPRAY_PRICE) {
@@ -80,9 +83,41 @@ static void respray(GTFGame* game) {
     }
     p->money -= RESPRAY_PRICE;
     gtf_set_wanted(game, 0);
-    Car* car = &game->cars[p->car_index];
+    car->health = 100;
+    car->fire = 0;
     gtf_smoke(game, car->x, car->y);
     gtf_show_message(game, "New paint! -$500");
+}
+
+bool gtf_shop_can_rob(GTFGame* game) {
+    ShopType type = (ShopType)gtf_shops[game->shop_open].type;
+    return (type == ShopGun || type == ShopFood) && gtf_armed(&game->player);
+}
+
+// Holding up the till: quick cash and a lot of attention.
+static void rob(GTFGame* game) {
+    static char msg[32];
+    int i = game->shop_open;
+    Player* p = &game->player;
+    if(game->robbed_until[i] > game->tick) {
+        game->shop_note = "The till is empty";
+        return;
+    }
+    bool guns = gtf_shops[i].type == ShopGun;
+    int cash = guns ? gtf_rand_range(400, 1200) : gtf_rand_range(150, 450);
+    p->money += cash;
+    int stars = guns ? 3 : 2;
+    gtf_set_wanted(game, p->wanted_level + stars > 5 ? 5 : p->wanted_level + stars);
+    game->robbed_until[i] = game->tick + 5 * 60 * TICKS_PER_SECOND;
+    game->stats.stores_robbed++;
+    char amount[16];
+    gtf_format_money(amount, sizeof(amount), (uint32_t)cash);
+    snprintf(msg, sizeof(msg), "Robbed %s! Run!", amount);
+    gtf_show_message(game, msg);
+    gtf_panic(game, p->x, p->y);
+    gtf_buzz(game, true);
+    game->keys_held = 0;
+    game->state = GameStatePlaying;
 }
 
 static void enter_shop(GTFGame* game, int i) {
@@ -153,6 +188,10 @@ void gtf_shops_tick(GTFGame* game) {
 void gtf_shop_buy(GTFGame* game) {
     const ShopItem* items;
     int n = gtf_shop_items((ShopType)gtf_shops[game->shop_open].type, &items);
+    if(game->shop_sel == n && gtf_shop_can_rob(game)) {
+        rob(game);
+        return;
+    }
     if(game->shop_sel >= n) return;
     const ShopItem* it = &items[game->shop_sel];
     Player* p = &game->player;
@@ -239,6 +278,7 @@ void gtf_classic_save(GTFGame* game) {
     storage_file_close(file);
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
+    gtf_extras_save(game);
 }
 
 // Restores money and gear and starts at the safehouse; returns false without a save.
@@ -284,12 +324,13 @@ void gtf_shops_settle(GTFGame* game) {
 
 // Buys the selected model and has it delivered to a free garage spot.
 void gtf_dealer_buy(GTFGame* game) {
-    const GTFCarModel* m = &gtf_car_models[game->dealer_sel];
+    uint8_t model = gtf_dealer_order[game->dealer_sel];
+    const GTFCarModel* m = &gtf_car_models[model];
     Player* p = &game->player;
     if(p->money < (int)m->price) {
         game->dealer_note = "Not enough money";
         return;
     }
     p->money -= (int)m->price;
-    if(!gtf_deliver_car(game, (uint8_t)game->dealer_sel, &game->dealer_note)) p->money += (int)m->price;
+    if(!gtf_deliver_car(game, model, &game->dealer_note)) p->money += (int)m->price;
 }

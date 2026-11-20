@@ -4,6 +4,8 @@
 #include "gtf_music.h"
 #include "gtf_shops.h"
 #include "gtf_property.h"
+#include "gtf_jobs.h"
+#include "gtf_extras.h"
 
 static uint32_t rand_seed = 42;
 
@@ -14,6 +16,10 @@ static uint32_t gtf_rand(void) {
 
 static int rand_range(int lo, int hi) {
     return lo + (int)(gtf_rand() % (uint32_t)(hi - lo + 1));
+}
+
+int gtf_rand_range(int lo, int hi) {
+    return rand_range(lo, hi);
 }
 
 static const int DIR_DX[] = {0, 0, -1, 1};
@@ -43,6 +49,33 @@ static bool walkable(TileType t) {
 
 static bool driveable(TileType t) {
     return gtf_tile_driveable(t);
+}
+
+static bool is_water(TileType t) {
+    return t == TileWater;
+}
+
+// Motorbikes also cut through parks.
+static bool bike_ok(TileType t) {
+    return gtf_tile_driveable(t) || t == TilePark;
+}
+
+static bool is_curb(TileType t) {
+    return t == TileFoot || t == TileStreet;
+}
+
+typedef bool (*TileRule)(TileType);
+
+static TileRule vehicle_rule(uint8_t kind) {
+    return kind == GTF_KIND_BOAT ? is_water : kind == GTF_KIND_BIKE ? bike_ok : driveable;
+}
+
+bool gtf_vehicle_can_enter(uint8_t kind, TileType t) {
+    return vehicle_rule(kind)(t);
+}
+
+static uint8_t kind_of(const Car* car) {
+    return gtf_car_models[car->type].kind;
 }
 
 float gtf_dist_sq(float ax, float ay, float bx, float by) {
@@ -227,14 +260,18 @@ static void chase(
     }
 }
 
-// Traffic picks models by spawn weight, so the best cars are the rarest.
-static uint8_t random_model(void) {
-    static uint32_t total = 0;
-    if(!total) {
-        for(int i = 0; i < GTF_CAR_TYPES; i++) total += gtf_car_models[i].weight;
+// Traffic picks models by spawn weight, so the best vehicles are the rarest.
+static uint8_t random_model(bool boat) {
+    static uint32_t totals[2];
+    uint32_t* total = &totals[boat ? 1 : 0];
+    if(!*total) {
+        for(int i = 0; i < GTF_CAR_TYPES; i++) {
+            if((gtf_car_models[i].kind == GTF_KIND_BOAT) == boat) *total += gtf_car_models[i].weight;
+        }
     }
-    uint32_t r = ((gtf_rand() << 15) | gtf_rand()) % total;
+    uint32_t r = ((gtf_rand() << 15) | gtf_rand()) % *total;
     for(int i = 0; i < GTF_CAR_TYPES; i++) {
+        if((gtf_car_models[i].kind == GTF_KIND_BOAT) != boat) continue;
         if(r < gtf_car_models[i].weight) return (uint8_t)i;
         r -= gtf_car_models[i].weight;
     }
@@ -243,18 +280,21 @@ static uint8_t random_model(void) {
 
 static void place_car(GTFGame* game, Car* car, bool offscreen) {
     float x, y;
-    if(!find_spot(game->player.x, game->player.y, 160, offscreen, is_car_lane, &x, &y)) {
+    // Now and then a boat, when there is water nearby.
+    bool boat = rand_range(0, 3) == 0 &&
+                find_spot(game->player.x, game->player.y, 160, offscreen, is_water, &x, &y);
+    if(!boat && !find_spot(game->player.x, game->player.y, 160, offscreen, is_car_lane, &x, &y)) {
         car->active = false;
         return;
     }
+    memset(car, 0, sizeof(Car));
     car->x = x;
     car->y = y;
     car->active = true;
-    car->occupied = false;
-    car->speed = (float)rand_range(1, 2);
+    car->speed = boat ? 1.0f : (float)rand_range(1, 2);
     car->dir = (Direction)rand_range(0, 3);
-    car->type = random_model();
-    car->owned = false;
+    car->type = random_model(boat);
+    car->health = 100;
 }
 
 static void place_npc(GTFGame* game, NPC* npc, bool offscreen) {
@@ -269,10 +309,13 @@ static void place_npc(GTFGame* game, NPC* npc, bool offscreen) {
     npc->walk_timer = rand_range(30, 90);
 }
 
-int gtf_spawn_target(GTFGame* game, float x, float y) {
+int gtf_spawn_npc(GTFGame* game, float x, float y, int radius, NpcRole role) {
     float sx, sy;
-    if(!find_spot(x, y, 40, false, is_ped_area, &sx, &sy) &&
-       !find_spot(x, y, 40, false, walkable, &sx, &sy)) {
+    if(role == NpcRoleFare) {
+        // Fares wait at the curb, ahead of the player.
+        if(!find_spot(x, y, radius, true, is_curb, &sx, &sy)) return -1;
+    } else if(!find_spot(x, y, radius, false, is_ped_area, &sx, &sy) &&
+              !find_spot(x, y, radius, false, walkable, &sx, &sy)) {
         return -1;
     }
     NPC* npc = &game->npcs[0];
@@ -280,10 +323,14 @@ int gtf_spawn_target(GTFGame* game, float x, float y) {
     npc->x = sx;
     npc->y = sy;
     npc->active = true;
-    npc->is_target = true;
+    npc->role = role;
     npc->hp = 3;
     npc->walk_timer = 40;
     return 0;
+}
+
+int gtf_spawn_target(GTFGame* game, float x, float y) {
+    return gtf_spawn_npc(game, x, y, 40, NpcRoleTarget);
 }
 
 void gtf_place_xy(const char* name, float* x, float* y) {
@@ -312,10 +359,11 @@ void gtf_game_init(GTFGame* game) {
     game->running = true;
     game->state = GameStateLoading;
     game->tip = (uint8_t)(furi_get_tick() % 251);
+    game->weather_timer = 60 * TICKS_PER_SECOND;
 }
 
 void gtf_loading_begin(GTFGame* game) {
-    gtf_music_start();
+    if(game->settings.music) gtf_music_start();
     game->loading_start = furi_get_tick();
     game->loading_ms = gtf_music_playing() ? gtf_music_length_ms() : LOADING_SILENT_MS;
 }
@@ -330,6 +378,7 @@ void gtf_reset_world(GTFGame* game, float x, float y) {
     memset(game->bullets, 0, sizeof(game->bullets));
     memset(game->particles, 0, sizeof(game->particles));
     memset(game->weapon_timer, 0, sizeof(game->weapon_timer));
+    memset(&game->job, 0, sizeof(Job));
     game->shake = 0;
     game->message = NULL;
     game->message_timer = 0;
@@ -442,12 +491,18 @@ static void kill_npc(GTFGame* game, NPC* npc, int money) {
     spawn_particle(game, ParticleSplat, npc->x, npc->y, 0, 0, 150);
     npc->active = false;
     game->player.money += money;
+    game->stats.people_wasted++;
+    NpcRole role = npc->role;
+    npc->role = NpcRolePed;
+    if(role == NpcRoleCriminal) {
+        // Vigilante work: no stars for taking out a wanted criminal.
+        gtf_job_npc_killed(game, role);
+        return;
+    }
     bump_wanted(game, 1);
     alarm(game, npc->x, npc->y, 70, true);
-    if(npc->is_target) {
-        npc->is_target = false;
-        gtf_story_target_killed(game);
-    }
+    if(role == NpcRoleTarget) gtf_story_target_killed(game);
+    if(role == NpcRoleFare) gtf_job_npc_killed(game, role);
 }
 
 static void hurt_npc(GTFGame* game, NPC* npc, int damage, int money) {
@@ -471,6 +526,7 @@ static void update_npcs(GTFGame* game) {
         }
 
         float d2 = gtf_dist_sq(npc->x, npc->y, p->x, p->y);
+        if(npc->state == NpcWait) continue;
         if(!p->in_car && gtf_armed(p) && d2 < 40 * 40 && line_of_sight(npc->x, npc->y, p->x, p->y)) {
             scare(game, npc, 120);
         }
@@ -506,7 +562,7 @@ static void update_npcs(GTFGame* game) {
             }
         }
 
-        if(!npc->is_target && d2 > DESPAWN_DISTANCE * DESPAWN_DISTANCE) place_npc(game, npc, true);
+        if(npc->role == NpcRolePed && d2 > DESPAWN_DISTANCE * DESPAWN_DISTANCE) place_npc(game, npc, true);
     }
 }
 
@@ -539,7 +595,28 @@ static void update_car_ai(GTFGame* game) {
             if(game->tick % 20 == 0) place_car(game, car, true);
             continue;
         }
-        if(car->occupied) continue;
+        if(car->occupied || car->fire) continue;
+        if(car->bump) {
+            car->bump--;
+            continue;
+        }
+        if(kind_of(car) == GTF_KIND_BOAT) {
+            float nx = car->x + DIR_DX[car->dir] * car->speed;
+            float ny = car->y + DIR_DY[car->dir] * car->speed;
+            if(is_water(gtf_tile_at(nx, ny)) && rand_range(0, 80) != 0) {
+                car->x = nx;
+                car->y = ny;
+            } else {
+                car->dir = (Direction)rand_range(0, 3);
+            }
+            if(car->speed > 0 && game->tick % 6 == 0) {
+                spawn_particle(game, ParticleWake, car->x - DIR_DX[car->dir] * 6, car->y - DIR_DY[car->dir] * 6, 0, 0, 12);
+            }
+            if(gtf_dist_sq(car->x, car->y, game->player.x, game->player.y) > DESPAWN_DISTANCE * DESPAWN_DISTANCE) {
+                place_car(game, car, true);
+            }
+            continue;
+        }
 
         steer_ai_car(car);
 
@@ -573,6 +650,7 @@ void gtf_hurt_player(GTFGame* game, int damage) {
     damage -= absorbed;
     game->player.health -= damage;
     game->shake = 6;
+    gtf_buzz(game, false);
     if(game->player.health <= 0) {
         game->player.health = 0;
         game->state = GameStateDead;
@@ -588,6 +666,7 @@ static void damage_heli(GTFGame* game, int damage) {
     if(h->hp <= 0) {
         h->active = false;
         game->player.money += 1000;
+        game->stats.helis_downed++;
         gtf_story_vehicle_destroyed(game, false);
         explode(game, h->x, h->y);
     }
@@ -600,9 +679,70 @@ static void damage_tank(GTFGame* game, int damage) {
     if(t->hp <= 0) {
         t->active = false;
         game->player.money += 1500;
+        game->stats.tanks_destroyed++;
         gtf_story_vehicle_destroyed(game, true);
         explode(game, t->x, t->y);
     }
+}
+
+void gtf_panic(GTFGame* game, float x, float y) {
+    alarm(game, x, y, 90, false);
+}
+
+// Cars smoke when badly damaged, catch fire at zero and explode a few seconds later.
+void gtf_damage_car(GTFGame* game, int index, int amount) {
+    Car* car = &game->cars[index];
+    if(!car->active || car->fire) return;
+    int health = car->health - amount;
+    car->health = (int8_t)(health < 0 ? 0 : health);
+    if(car->health > 0) return;
+    car->fire = 3 * TICKS_PER_SECOND;
+    if(game->player.in_car && game->player.car_index == index) {
+        gtf_show_message(game, "It's on fire! Get out!");
+        gtf_buzz(game, true);
+    }
+}
+
+static void blow_up_car(GTFGame* game, int index) {
+    Car* car = &game->cars[index];
+    Player* p = &game->player;
+    float x = car->x, y = car->y;
+    bool with_player = p->in_car && p->car_index == index;
+    if(with_player) {
+        p->in_car = false;
+        p->car_index = -1;
+        p->car_speed = 0;
+    }
+    car->active = false;
+    car->occupied = false;
+    car->fire = 0;
+    game->stats.cars_blown_up++;
+    spawn_particle(game, ParticleScorch, x, y, 0, 0, 250);
+    explode(game, x, y);
+    if(with_player && game->state == GameStatePlaying) gtf_hurt_player(game, 60);
+}
+
+static void update_vehicle_damage(GTFGame* game) {
+    for(int i = 0; i < MAX_CARS; i++) {
+        Car* car = &game->cars[i];
+        if(!car->active) continue;
+        if(car->fire) {
+            if(game->tick % 3 == 0) {
+                spawn_particle(
+                    game, ParticleFire, car->x + rand_range(-3, 3), car->y + rand_range(-3, 3), 0, -0.3f, 6);
+            }
+            if(--car->fire == 0) blow_up_car(game, i);
+            if(game->state != GameStatePlaying) return;
+        } else if(car->health < 40 && game->tick % 6 == 0) {
+            spawn_particle(game, ParticleSmoke, car->x, car->y - 3, (float)rand_range(-2, 2) / 10.0f, -0.4f, 12);
+        }
+    }
+}
+
+void gtf_enemy_shot(GTFGame* game, float x, float y) {
+    float vx, vy;
+    aim(game->player.x - x, game->player.y - y, BULLET_SPEED, &vx, &vy);
+    spawn_bullet(game, x, y, vx, vy, false, BulletNormal, 30, 1);
 }
 
 void gtf_smoke(GTFGame* game, float x, float y) {
@@ -615,9 +755,11 @@ void gtf_smoke(GTFGame* game, float x, float y) {
 
 static void explode(GTFGame* game, float x, float y) {
     spawn_particle(game, ParticleExplosion, x, y, 0, 0, 12);
+    spawn_particle(game, ParticleScorch, x, y, 0, 0, 200);
     spawn_sparks(game, x, y);
     game->shake = 8;
     const float r2 = 16 * 16;
+    if(gtf_dist_sq(game->player.x, game->player.y, x, y) < 60 * 60) gtf_buzz(game, true);
 
     if(gtf_dist_sq(game->heli.x, game->heli.y, x, y) < r2) damage_heli(game, 6);
     if(gtf_dist_sq(game->tank.x, game->tank.y, x, y) < r2) damage_tank(game, 6);
@@ -630,11 +772,15 @@ static void explode(GTFGame* game, float x, float y) {
     }
     for(int i = 0; i < MAX_COPS; i++) {
         Cop* cop = &game->cops[i];
-        if(cop->active && gtf_dist_sq(cop->x, cop->y, x, y) < r2) cop->active = false;
+        if(cop->active && gtf_dist_sq(cop->x, cop->y, x, y) < r2) {
+            cop->active = false;
+            game->stats.cops_wasted++;
+        }
     }
+    // Nearby vehicles are badly damaged; ones already hurt catch fire and blow up in turn.
     for(int i = 0; i < MAX_CARS; i++) {
         Car* car = &game->cars[i];
-        if(car->active && !car->occupied && gtf_dist_sq(car->x, car->y, x, y) < r2) car->active = false;
+        if(car->active && gtf_dist_sq(car->x, car->y, x, y) < r2) gtf_damage_car(game, i, 70);
     }
     alarm(game, x, y, 100, false);
 }
@@ -764,10 +910,12 @@ static void update_tank(GTFGame* game) {
         Car* car = &game->cars[i];
         if(!car->active || gtf_dist_sq(car->x, car->y, t->x, t->y) > 9 * 9) continue;
         if(car->occupied) {
-            if(game->tick % 4 == 0) gtf_hurt_player(game, 4);
-        } else {
-            spawn_particle(game, ParticleExplosion, car->x, car->y, 0, 0, 10);
-            car->active = false;
+            if(game->tick % 4 == 0) {
+                gtf_hurt_player(game, 4);
+                gtf_damage_car(game, i, 6);
+            }
+        } else if(!car->fire) {
+            gtf_damage_car(game, i, 100);
             game->shake = 4;
         }
     }
@@ -823,8 +971,15 @@ static void bullet_from_player(GTFGame* game, Bullet* b) {
         }
         cop->active = false;
         game->player.money += 500;
+        game->stats.cops_wasted++;
         bump_wanted(game, 1);
         alarm(game, cop->x, cop->y, 70, true);
+    }
+    for(int c = 0; c < MAX_CARS && b->active; c++) {
+        Car* car = &game->cars[c];
+        if(!car->active || car->occupied || !hit_box(b, car->x, car->y, 4)) continue;
+        spawn_sparks(game, b->x, b->y);
+        if(!impact(game, b)) gtf_damage_car(game, c, b->damage * 10);
     }
     Tank* t = &game->tank;
     if(b->active && t->active && hit_box(b, t->x, t->y, 6)) {
@@ -852,7 +1007,7 @@ static void update_bullets(GTFGame* game) {
 
         bool expired = b->ttl > 0 && --b->ttl == 0;
         TileType t = gtf_tile_at(b->x, b->y);
-        bool blocked = b->kind != BulletAir && (t == TileBuilding || t == TileWater);
+        bool blocked = b->kind != BulletAir && t == TileBuilding;
         if(expired || blocked) {
             if(b->kind == BulletShell) {
                 explode(game, b->x, b->y);
@@ -869,9 +1024,14 @@ static void update_bullets(GTFGame* game) {
             b->active = false;
             if(b->kind == BulletShell) {
                 explode(game, b->x, b->y);
+            } else if(p->in_car) {
+                // The car takes most of the hit.
+                spawn_sparks(game, b->x, b->y);
+                gtf_damage_car(game, p->car_index, 8);
+                gtf_hurt_player(game, 2);
             } else {
                 spawn_sparks(game, b->x, b->y);
-                gtf_hurt_player(game, p->in_car ? 10 : 20);
+                gtf_hurt_player(game, 20);
             }
         }
         if(game->state != GameStatePlaying) return;
@@ -916,6 +1076,7 @@ bool gtf_spawn_player_car(GTFGame* game, uint8_t type, float x, float y) {
     car->active = true;
     car->type = type;
     car->owned = true;
+    car->health = 100;
     car->dir = (Direction)rand_range(0, 3);
     enter_car(game, slot);
     return true;
@@ -924,8 +1085,9 @@ bool gtf_spawn_player_car(GTFGame* game, uint8_t type, float x, float y) {
 static int nearest_free_car(GTFGame* game) {
     for(int i = 0; i < MAX_CARS; i++) {
         Car* car = &game->cars[i];
-        if(car->active && !car->occupied &&
-           gtf_dist_sq(game->player.x, game->player.y, car->x, car->y) < 10 * 10) {
+        float reach = kind_of(car) == GTF_KIND_BOAT ? 13 : 10;
+        if(car->active && !car->occupied && !car->fire &&
+           gtf_dist_sq(game->player.x, game->player.y, car->x, car->y) < reach * reach) {
             return i;
         }
     }
@@ -944,6 +1106,7 @@ static void enter_car(GTFGame* game, int index) {
     car->occupied = true;
     gtf_show_message(game, gtf_car_models[car->type].name);
     if(car->owned) return;
+    game->stats.cars_stolen++;
     p->money += 50;
     if(p->wanted_level < 1) bump_wanted(game, 1);
     alarm(game, car->x, car->y, 50, true);
@@ -952,6 +1115,25 @@ static void enter_car(GTFGame* game, int index) {
 static void exit_car(GTFGame* game) {
     Player* p = &game->player;
     Car* car = &game->cars[p->car_index];
+    if(kind_of(car) == GTF_KIND_BOAT) {
+        // Step ashore onto the nearest land.
+        static const int8_t shore[][2] = {{8, 0}, {-8, 0}, {0, 8}, {0, -8}, {8, 8}, {-8, 8}, {8, -8}, {-8, -8},
+                                          {14, 0}, {-14, 0}, {0, 14}, {0, -14}};
+        for(size_t i = 0; i < sizeof(shore) / sizeof(shore[0]); i++) {
+            float nx = car->x + shore[i][0], ny = car->y + shore[i][1];
+            if(!gtf_tile_walkable(gtf_tile_at(nx, ny))) continue;
+            car->occupied = false;
+            car->speed = 0;
+            p->in_car = false;
+            p->car_index = -1;
+            p->car_speed = 0;
+            p->x = nx;
+            p->y = ny;
+            return;
+        }
+        gtf_show_message(game, "Too far from shore");
+        return;
+    }
     car->occupied = false;
     car->speed = 0;
     p->in_car = false;
@@ -1102,6 +1284,8 @@ static void update_player(GTFGame* game) {
     }
 
     Car* car = &game->cars[p->car_index];
+    uint8_t kind = kind_of(car);
+    float grip = kind == GTF_KIND_BOAT ? 1.0f : gtf_weather_grip(game);
     if(key < 0) {
         p->car_speed -= CAR_FRICTION;
     } else if((Direction)key == p->dir) {
@@ -1112,7 +1296,7 @@ static void update_player(GTFGame* game) {
                 game, ParticleSmoke, car->x - DIR_DX[p->dir] * 6, car->y - DIR_DY[p->dir] * 6,
                 (float)rand_range(-3, 3) / 10.0f, (float)rand_range(-3, 3) / 10.0f, 10);
         }
-        p->car_speed -= CAR_BRAKE;
+        p->car_speed -= CAR_BRAKE * grip;
         if(p->car_speed <= 0) {
             p->dir = (Direction)key;
             p->car_speed = gtf_car_models[car->type].accel;
@@ -1122,25 +1306,59 @@ static void update_player(GTFGame* game) {
         if(p->car_speed < 1.0f) p->car_speed = 1.0f;
     }
     if(p->car_speed < 0) p->car_speed = 0;
-    float top = gtf_car_models[car->type].top_speed;
+    float top = gtf_car_models[car->type].top_speed * grip;
     if(p->car_speed > top) p->car_speed = top;
 
     car->dir = p->dir;
     if(p->car_speed > 0) {
         float before_x = car->x, before_y = car->y;
-        try_move(&car->x, &car->y, car->dir, p->car_speed, driveable);
+        try_move(&car->x, &car->y, car->dir, p->car_speed, vehicle_rule(kind));
         if(car->x == before_x && car->y == before_y) {
             if(p->car_speed >= 2.0f) {
                 game->shake = 5;
                 spawn_sparks(game, car->x + DIR_DX[car->dir] * 6, car->y + DIR_DY[car->dir] * 6);
+                gtf_damage_car(game, p->car_index, (int)((p->car_speed - 1.5f) * 10));
+                if(p->car_speed >= 3.5f) gtf_buzz(game, false);
+                if(kind == GTF_KIND_BIKE && p->car_speed >= 3.0f) {
+                    // Hard crash on a bike: you go over the handlebars.
+                    p->car_speed = 0;
+                    exit_car(game);
+                    gtf_hurt_player(game, 10);
+                    gtf_show_message(game, "Ouch!");
+                    return;
+                }
             }
             p->car_speed = 0;
+        }
+        // Running into other vehicles.
+        for(int i = 0; i < MAX_CARS; i++) {
+            Car* other = &game->cars[i];
+            if(i == p->car_index || !other->active || (kind_of(other) == GTF_KIND_BOAT) != (kind == GTF_KIND_BOAT)) {
+                continue;
+            }
+            if(gtf_dist_sq(car->x, car->y, other->x, other->y) > 7 * 7) continue;
+            car->x = before_x;
+            car->y = before_y;
+            if(p->car_speed >= 1.5f) {
+                int damage = (int)(p->car_speed * 5);
+                gtf_damage_car(game, i, damage);
+                gtf_damage_car(game, p->car_index, damage / 2);
+                spawn_sparks(game, (car->x + other->x) / 2, (car->y + other->y) / 2);
+                game->shake = 3;
+                gtf_buzz(game, false);
+            }
+            other->bump = 40;
+            p->car_speed *= 0.3f;
+            break;
+        }
+        if(kind == GTF_KIND_BOAT && game->tick % 3 == 0) {
+            spawn_particle(game, ParticleWake, car->x - DIR_DX[car->dir] * 6, car->y - DIR_DY[car->dir] * 6, 0, 0, 14);
         }
     }
     p->x = car->x;
     p->y = car->y;
 
-    if(p->car_speed >= 1.0f) {
+    if(p->car_speed >= 1.0f && kind != GTF_KIND_BOAT) {
         for(int n = 0; n < MAX_NPCS; n++) {
             NPC* npc = &game->npcs[n];
             if(!npc->active) continue;
@@ -1150,6 +1368,39 @@ static void update_player(GTFGame* game) {
             }
         }
     }
+}
+
+// One step of the world. Stops early once the player is wasted or busted.
+static void play_tick(GTFGame* game) {
+    update_player(game);
+    gtf_map_focus(game->player.x, game->player.y);
+    if(game->player.fire_cooldown > 0) game->player.fire_cooldown--;
+    // The SMG keeps firing while OK is held.
+    if(game->ok_held && game->player.weapon == WeaponSMG && !game->player.in_car) fire_weapon(game);
+    if(game->state != GameStatePlaying) return;
+    update_npcs(game);
+    update_car_ai(game);
+    update_vehicle_damage(game);
+    if(game->state != GameStatePlaying) return;
+    update_wanted(game);
+    spawn_cops_for_wanted(game);
+    update_cops(game);
+    if(game->state != GameStatePlaying) return;
+    update_heli(game);
+    update_tank(game);
+    update_bullets(game);
+    if(game->state != GameStatePlaying) return;
+    pickup_items(game);
+    gtf_shops_tick(game);
+    if(game->state != GameStatePlaying) return;
+    gtf_property_tick(game);
+    if(game->state != GameStatePlaying) return;
+    gtf_job_tick(game);
+    gtf_extras_tick(game);
+    update_particles(game);
+    update_area_name(game);
+    update_camera(game);
+    gtf_story_tick(game);
 }
 
 void gtf_game_tick(GTFGame* game) {
@@ -1169,57 +1420,54 @@ void gtf_game_tick(GTFGame* game) {
     }
     if(game->state != GameStatePlaying) return;
 
-    update_player(game);
-    gtf_map_focus(game->player.x, game->player.y);
-    if(game->player.fire_cooldown > 0) game->player.fire_cooldown--;
-    // The SMG keeps firing while OK is held.
-    if(game->ok_held && game->player.weapon == WeaponSMG && !game->player.in_car) fire_weapon(game);
-    update_npcs(game);
-    update_car_ai(game);
-    update_wanted(game);
-    spawn_cops_for_wanted(game);
-    update_cops(game);
-    update_heli(game);
-    update_tank(game);
-    update_bullets(game);
-    pickup_items(game);
-    if(game->state == GameStatePlaying) gtf_shops_tick(game);
-    if(game->state == GameStatePlaying) gtf_property_tick(game);
-    update_particles(game);
-    update_area_name(game);
-    update_camera(game);
-    gtf_story_tick(game);
+    play_tick(game);
 
-    if(game->mode == ModeStory && (game->state == GameStateDead || game->state == GameStateBusted)) {
-        gtf_story_fail(game, game->state == GameStateDead ? "WASTED" : "BUSTED");
+    if(game->state == GameStateDead || game->state == GameStateBusted) {
+        if(game->state == GameStateDead) {
+            game->stats.times_wasted++;
+        } else {
+            game->stats.times_busted++;
+        }
+        gtf_job_end(game, "Job over.");
+        if(game->mode == ModeStory) gtf_story_fail(game, game->state == GameStateDead ? "WASTED" : "BUSTED");
     }
 }
 
 // --- Menus and input ------------------------------------------------------
 
+#define MENU_ROWS 5
+
 typedef enum {
     MenuResume,
     MenuMap,
+    MenuJobs,
+    MenuStats,
+    MenuSettings,
     MenuStory,
     MenuClassic,
     MenuQuit,
 } MenuItem;
+
+#define MENU_ITEM_COUNT 8
 
 static int menu_items(GTFGame* game, MenuItem* items) {
     int n = 0;
     if(game->has_game) {
         items[n++] = MenuResume;
         items[n++] = MenuMap;
+        if(game->mode == ModeClassic) items[n++] = MenuJobs;
     }
     items[n++] = MenuStory;
     items[n++] = MenuClassic;
+    items[n++] = MenuStats;
+    items[n++] = MenuSettings;
     items[n++] = MenuQuit;
     return n;
 }
 
 int gtf_menu_options(GTFGame* game, const char** labels) {
     static char story_label[24];
-    MenuItem items[5];
+    MenuItem items[MENU_ITEM_COUNT];
     int n = menu_items(game, items);
     for(int i = 0; i < n; i++) {
         switch(items[i]) {
@@ -1228,6 +1476,15 @@ int gtf_menu_options(GTFGame* game, const char** labels) {
             break;
         case MenuMap:
             labels[i] = "City Map";
+            break;
+        case MenuJobs:
+            labels[i] = game->job.type != JobNone ? "Odd Jobs (on duty)" : "Odd Jobs";
+            break;
+        case MenuStats:
+            labels[i] = "Stats";
+            break;
+        case MenuSettings:
+            labels[i] = "Settings";
             break;
         case MenuStory:
             if(game->story.saved > 0) {
@@ -1257,7 +1514,7 @@ static void clamp_map(GTFGame* game) {
 }
 
 static void handle_menu(GTFGame* game, InputKey key) {
-    MenuItem items[5];
+    MenuItem items[MENU_ITEM_COUNT];
     int n = menu_items(game, items);
     switch(key) {
     case InputKeyUp:
@@ -1268,6 +1525,19 @@ static void handle_menu(GTFGame* game, InputKey key) {
         break;
     case InputKeyOk:
         switch(items[game->menu_selection]) {
+        case MenuJobs:
+            game->jobs_sel = 0;
+            game->jobs_note = NULL;
+            game->state = GameStateJobs;
+            break;
+        case MenuStats:
+            game->stats_scroll = 0;
+            game->state = GameStateStats;
+            break;
+        case MenuSettings:
+            game->settings_sel = 0;
+            game->state = GameStateSettings;
+            break;
         case MenuResume:
             game->keys_held = 0;
             game->ok_held = false;
@@ -1297,11 +1567,27 @@ static void handle_menu(GTFGame* game, InputKey key) {
     default:
         break;
     }
+    if(game->menu_selection < game->menu_scroll) game->menu_scroll = (uint8_t)game->menu_selection;
+    if(game->menu_selection >= game->menu_scroll + MENU_ROWS) game->menu_scroll = (uint8_t)(game->menu_selection - MENU_ROWS + 1);
 }
 
 static void to_menu(GTFGame* game) {
     game->menu_selection = 0;
+    game->menu_scroll = 0;
     game->state = GameStateMenu;
+}
+
+static int job_rows(GTFGame* game) {
+    return (JOB_COUNT - 1) + (game->job.type != JobNone ? 1 : 0);
+}
+
+// Settings: vibration, loading music, weather.
+#define SETTINGS_ROWS 3
+#define STATS_ROWS 18
+
+static bool* setting(GTFGame* game, int row) {
+    bool* rows[SETTINGS_ROWS] = {&game->settings.vibration, &game->settings.music, &game->settings.weather};
+    return rows[row];
 }
 
 static int briefing_pages(GTFGame* game) {
@@ -1423,7 +1709,7 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
         return;
     case GameStateShop: {
         const ShopItem* items;
-        int n = gtf_shop_items((ShopType)gtf_shops[game->shop_open].type, &items);
+        int n = gtf_shop_items((ShopType)gtf_shops[game->shop_open].type, &items) + (gtf_shop_can_rob(game) ? 1 : 0);
         if(input->key == InputKeyUp && game->shop_sel > 0) game->shop_sel--;
         if(input->key == InputKeyDown && game->shop_sel + 1 < n) game->shop_sel++;
         if(input->key == InputKeyUp || input->key == InputKeyDown) game->shop_note = NULL;
@@ -1460,7 +1746,7 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
         if(input->key == InputKeyUp || input->key == InputKeyLeft) step = -1;
         if(input->key == InputKeyDown || input->key == InputKeyRight) step = 1;
         if(step) {
-            game->dealer_sel = (game->dealer_sel + step + GTF_CAR_TYPES) % GTF_CAR_TYPES;
+            game->dealer_sel = (game->dealer_sel + step + GTF_DEALER_COUNT) % GTF_DEALER_COUNT;
             game->dealer_note = NULL;
         }
         if(ok) gtf_dealer_buy(game);
@@ -1482,6 +1768,41 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
         }
         return;
     }
+    case GameStateJobs: {
+        int n = job_rows(game);
+        if(input->key == InputKeyUp && game->jobs_sel > 0) game->jobs_sel--;
+        if(input->key == InputKeyDown && game->jobs_sel + 1 < n) game->jobs_sel++;
+        if(input->key == InputKeyUp || input->key == InputKeyDown) game->jobs_note = NULL;
+        if(ok) {
+            if(game->jobs_sel >= JOB_COUNT - 1) {
+                gtf_job_end(game, "Off duty.");
+                game->keys_held = 0;
+                game->state = GameStatePlaying;
+            } else {
+                gtf_job_start(game, (JobType)(game->jobs_sel + 1));
+            }
+        }
+        if(back) to_menu(game);
+        return;
+    }
+    case GameStateStats:
+        if(input->key == InputKeyUp && game->stats_scroll > 0) game->stats_scroll--;
+        if(input->key == InputKeyDown && game->stats_scroll + 5 < STATS_ROWS) game->stats_scroll++;
+        if(back || ok) to_menu(game);
+        return;
+    case GameStateSettings:
+        if(input->key == InputKeyUp && game->settings_sel > 0) game->settings_sel--;
+        if(input->key == InputKeyDown && game->settings_sel + 1 < SETTINGS_ROWS) game->settings_sel++;
+        if(ok) {
+            bool* v = setting(game, game->settings_sel);
+            *v = !*v;
+            if(game->settings_sel == 0 && *v) gtf_buzz(game, false);
+        }
+        if(back) {
+            gtf_extras_save(game);
+            to_menu(game);
+        }
+        return;
     case GameStateMap:
         if(dir >= 0) {
             static const int8_t MAP_DX[] = {0, 0, -6, 6};

@@ -3,7 +3,11 @@
 
 #include <stdint.h>
 
-#define GTF_CAR_MODEL_COUNT 25
+#define GTF_CAR_MODEL_COUNT 31
+#define GTF_DEALER_COUNT 28
+#define GTF_KIND_CAR 0
+#define GTF_KIND_BIKE 1
+#define GTF_KIND_BOAT 2
 
 typedef struct {
     const char* name;
@@ -12,7 +16,10 @@ typedef struct {
     float accel;
     uint16_t weight; // spawn weight x100
     uint8_t rarity;
+    uint8_t kind;
 } GTFCarModel;
 
 extern const GTFCarModel gtf_car_models[GTF_CAR_MODEL_COUNT];
+// Buyable models (cars and bikes) from cheapest to most expensive.
+extern const uint8_t gtf_dealer_order[GTF_DEALER_COUNT];
 extern const char* const gtf_rarity_names[5];

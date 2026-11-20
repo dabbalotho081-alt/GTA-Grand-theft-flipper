@@ -64,6 +64,9 @@ typedef enum {
     GameStateRealty,
     GameStateHouse,
     GameStateDealer,
+    GameStateJobs,
+    GameStateStats,
+    GameStateSettings,
 } GameState;
 
 typedef enum {
@@ -137,6 +140,9 @@ typedef struct {
     float speed;
     uint8_t type;
     bool owned; // the player's own car: driving it is not a crime
+    int8_t health; // 100 new, smoking below 40, burning at 0
+    uint8_t fire; // ticks until a burning car explodes
+    uint8_t bump; // ticks an AI car waits after being hit
 } Car;
 
 typedef enum {
@@ -145,6 +151,9 @@ typedef enum {
     ParticleSplat,
     ParticleSmoke,
     ParticleExplosion,
+    ParticleFire,
+    ParticleScorch,
+    ParticleWake,
 } ParticleType;
 
 typedef struct {
@@ -157,7 +166,15 @@ typedef struct {
 typedef enum {
     NpcWalk,
     NpcFlee,
+    NpcWait, // a taxi fare waiting at the curb
 } NpcState;
+
+typedef enum {
+    NpcRolePed,
+    NpcRoleTarget, // story mission target
+    NpcRoleFare, // taxi passenger
+    NpcRoleCriminal, // vigilante target
+} NpcRole;
 
 typedef struct {
     float x, y;
@@ -168,7 +185,8 @@ typedef struct {
     int flee_timer;
     float threat_x, threat_y;
     uint8_t hp;
-    bool is_target;
+    NpcRole role;
+    uint8_t fire_timer;
 } NPC;
 
 typedef struct {
@@ -226,6 +244,57 @@ typedef struct {
     int reward;
 } Story;
 
+typedef enum {
+    JobNone,
+    JobTaxi,
+    JobDelivery,
+    JobVigilante,
+    JOB_COUNT,
+} JobType;
+
+typedef struct {
+    JobType type;
+    uint8_t stage; // taxi and delivery: 0 pick up, 1 drop off
+    uint16_t level; // jobs completed this shift
+    int32_t timer;
+    float tx, ty;
+    float trip; // length of the current trip, for the fare
+    const char* dest;
+    int earned;
+} Job;
+
+typedef enum {
+    WeatherClear,
+    WeatherRain,
+    WeatherSnow,
+} Weather;
+
+typedef struct {
+    uint32_t play_seconds;
+    uint32_t walked;
+    uint32_t driven;
+    uint16_t cars_stolen;
+    uint16_t people_wasted;
+    uint16_t cops_wasted;
+    uint16_t helis_downed;
+    uint16_t tanks_destroyed;
+    uint16_t cars_blown_up;
+    uint16_t taxi_fares;
+    uint16_t deliveries;
+    uint16_t criminals_caught;
+    uint16_t stores_robbed;
+    uint16_t times_wasted;
+    uint16_t times_busted;
+    uint8_t max_wanted;
+    int32_t most_money;
+} Stats;
+
+typedef struct {
+    bool vibration;
+    bool music;
+    bool weather;
+} Settings;
+
 typedef struct {
     GameState state;
     GameMode mode;
@@ -270,6 +339,19 @@ typedef struct {
     const char* house_note;
     int dealer_sel;
     const char* dealer_note;
+    Job job;
+    uint8_t jobs_sel;
+    const char* jobs_note;
+    Weather weather;
+    uint32_t weather_timer;
+    Stats stats;
+    uint8_t stats_scroll;
+    Settings settings;
+    uint8_t settings_sel;
+    uint8_t packages[(GTF_PACKAGE_COUNT + 7) / 8];
+    uint32_t robbed_until[GTF_SHOP_COUNT];
+    uint32_t last_buzz;
+    uint8_t menu_scroll;
     int menu_selection;
     bool has_game;
     bool running;
@@ -292,6 +374,12 @@ void gtf_hurt_player(GTFGame* game, int damage);
 bool gtf_spawn_player_car(GTFGame* game, uint8_t type, float x, float y);
 
 void gtf_smoke(GTFGame* game, float x, float y);
+void gtf_panic(GTFGame* game, float x, float y);
+int gtf_rand_range(int lo, int hi);
+int gtf_spawn_npc(GTFGame* game, float x, float y, int radius, NpcRole role);
+void gtf_damage_car(GTFGame* game, int index, int amount);
+void gtf_enemy_shot(GTFGame* game, float x, float y);
+bool gtf_vehicle_can_enter(uint8_t kind, TileType t);
 void gtf_reset_world(GTFGame* game, float x, float y);
 void gtf_place_xy(const char* name, float* x, float* y);
 void gtf_set_wanted(GTFGame* game, int level);

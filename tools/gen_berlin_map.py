@@ -490,6 +490,34 @@ def house_spots(grid, taken):
     return houses
 
 
+PACKAGE_COUNT = 50
+
+
+def package_spots(grid, taken):
+    """Hidden packages: one tucked into a park or footpath near each district, 50 in total."""
+    rng = random.Random(11)
+    spots = []
+    for name, lat, lon in sorted(DISTRICTS):
+        cx, cy = tile_of(lat, lon)
+        for attempt in range(800):
+            r = 20 + attempt // 25
+            x, y = cx + rng.randint(-r, r), cy + rng.randint(-r, r)
+            if not (2 < x < TILES_W - 3 and 2 < y < TILES_H - 3):
+                continue
+            if grid[y][x] not in (T_PARK, T_FOOT):
+                continue
+            if any((x - a) ** 2 + (y - b) ** 2 < 16 for a, b in taken):
+                continue
+            if any((x - a) ** 2 + (y - b) ** 2 < 400 for a, b in spots):
+                continue
+            spots.append((x, y))
+            break
+    rng.shuffle(spots)
+    if len(spots) < PACKAGE_COUNT:
+        raise ValueError(f"only {len(spots)} package spots")
+    return sorted(spots[:PACKAGE_COUNT], key=lambda p: (p[1], p[0]))
+
+
 def write_c(grid, root):
     sx, sy = nearest(grid, *tile_of(*START), (T_ROAD, T_STREET, T_FOOT))
     lm = {n: tile_of(lat, lon) for n, lat, lon in LANDMARKS}
@@ -498,6 +526,7 @@ def write_c(grid, root):
     used = set(weapons)
     shops = shop_spots(grid, used)
     houses = house_spots(grid, used | {(x, y) for x, y, _ in shops})
+    packages = package_spots(grid, used | {(x, y) for x, y, _ in shops} | {(x, y) for _, x, y, *_ in houses})
     ow, oh, obits = overview(grid)
 
     with open(os.path.join(root, "gtf_map_data.h"), "w") as f:
@@ -513,6 +542,7 @@ def write_c(grid, root):
         f.write(f"#define GTF_PLANE_COUNT {len(plane_spots)}\n")
         f.write(f"#define GTF_SHOP_COUNT {len(shops)}\n")
         f.write(f"#define GTF_HOUSE_COUNT {len(houses)}\n")
+        f.write(f"#define GTF_PACKAGE_COUNT {len(packages)}\n")
         f.write(f"#define GTF_OVERVIEW_W {ow}\n#define GTF_OVERVIEW_H {oh}\n")
         f.write(f"#define GTF_OVERVIEW_SCALE {OVERVIEW_SCALE}\n\n")
         f.write("typedef struct {\n    uint16_t tx, ty;\n    uint8_t type;\n} GTFShop;\n\n")
@@ -526,6 +556,7 @@ def write_c(grid, root):
         f.write("extern const GTFSpot gtf_plane_spots[GTF_PLANE_COUNT];\n")
         f.write("extern const GTFShop gtf_shops[GTF_SHOP_COUNT];\n")
         f.write("extern const GTFHouse gtf_houses[GTF_HOUSE_COUNT];\n")
+        f.write("extern const GTFSpot gtf_packages[GTF_PACKAGE_COUNT];\n")
         f.write("extern const uint8_t gtf_overview[];\n")
 
     with open(os.path.join(root, "gtf_map_data.c"), "w") as f:
@@ -534,7 +565,7 @@ def write_c(grid, root):
         f.write('#include "gtf_map_data.h"\n\n')
         c_places(f, "gtf_landmarks", LANDMARKS, LANDMARK_RADIUS)
         c_places(f, "gtf_districts", DISTRICTS, DISTRICT_RADIUS)
-        for name, spots in (("gtf_weapon_spots", weapons), ("gtf_plane_spots", plane_spots)):
+        for name, spots in (("gtf_weapon_spots", weapons), ("gtf_plane_spots", plane_spots), ("gtf_packages", packages)):
             f.write(f"const GTFSpot {name}[] = {{\n")
             for x, y in spots:
                 f.write(f"    {{{x}, {y}}},\n")

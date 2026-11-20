@@ -44,7 +44,7 @@ Terminal 1.
 |--------|---------|--------|
 | D-pad (hold) | Walk | Accelerate / steer; hold the opposite direction to brake and reverse |
 | OK | Steal a nearby car, or shoot (hold for the SMG) | Get out |
-| Back (tap) | Switch weapon | Get out |
+| Back (tap) | Switch weapon | Get out (boats: only next to land) |
 | Back (hold) | Pause menu | Pause menu |
 
 ## Modes
@@ -189,6 +189,53 @@ Hold Back for the pause menu and open **City Map** to see the whole city, with t
 OK cycles the filter between all places and each type of shop. In story mode the current
 objective is circled.
 
+### Odd jobs (Classic mode)
+
+Open **Odd Jobs** from the pause menu (hold Back). Leaving your vehicle, running out of time or
+getting wasted or busted ends the shift, and you keep what you earned. Every fifth job pays a
+$500 streak bonus.
+
+| Job | Needs | What you do |
+|-----|-------|-------------|
+| Taxi driver | A car | Stop next to the waving fare, then drive them to a landmark or district. Faster trips pay more |
+| Doener delivery | A car or bike | Pick up an order at the nearest Imbiss and deliver it to a house before it gets cold |
+| Vigilante | A gun | Hunt down criminals who run from you. From the fourth one on, they shoot back. No stars for these |
+
+### Vehicle damage
+
+Crashes, gunfire, rammed cars and explosions damage vehicles. A badly damaged vehicle smokes. At
+zero it catches fire and explodes three seconds later, which can set nearby cars alight. Stay in
+a burning car and you'll be wasted, unless your body armor soaks up the blast. Lack & Go
+respray garages repair the damage as well as clearing your stars. Your health bar shows a
+vehicle bar underneath while you drive.
+
+### Motorbikes and boats
+
+Three motorbikes join the 25 cars: the Mofa 25 scooter, the Kiezrad 125 and the Strassenfeger
+sport bike. Bikes can ride through parks (Tiergarten is a great shortcut), they're sold at the
+Autohaus and they fit in your garages. Crash a bike hard and you'll go over the handlebars.
+
+Boats (Spreekahn, Partyfloss and the fast Havel Jet) cruise the Spree, Havel and lakes. Steal one
+from the shore, and get off by pulling up next to land. Cops can't follow you onto the water,
+but the helicopter can. Boats can't be bought or parked in a garage.
+
+### Robberies, hidden packages and weather
+
+- **Robberies:** walk into an Imbiss or Waffen Kurt with a gun and choose **Rob the till!** for
+  $150-450 (or $400-1,200 at the gun shop) and two or three stars. The till stays empty for
+  five minutes.
+- **Hidden packages:** 50 packages are hidden in parks and on footpaths around Berlin. Each is
+  worth $1,000, and finding all 50 pays $100,000.
+- **Weather:** spells of rain come and go, and in December to February (by your Flipper's clock)
+  it snows instead. Wet roads lower grip, so top speed and braking drop (snow more than rain).
+
+### Stats and settings
+
+The pause menu has a **Stats** page (play time, distance driven and walked, cars stolen, cars
+blown up, fares, deliveries, criminals caught, packages and more) and a **Settings** page to
+turn vibration, the loading music and weather on or off. The Flipper vibrates on crashes, hits
+and explosions.
+
 ### Pedestrians
 
 Pedestrians react to what they see and hear. They run away, with a "!" over their heads, when they:
@@ -244,6 +291,8 @@ The same script holds the list of car models and generates `gtf_cars.c`.
 
 ![Chapter 2 missions](docs/chapter2.png)
 
+![Odd jobs, damage, bikes, boats and weather](docs/extras.png)
+
 ## Building
 
 With [uFBT](https://github.com/flipperdevices/flipperzero-ufbt):
@@ -292,7 +341,9 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── gtf_story.c/.h         # Story missions, briefings, save file
 ├── gtf_shops.c/.h         # Shops, respray, hospitals, police, safehouse saves
 ├── gtf_property.c/.h      # Houses, garages, estate agents, car deliveries
-├── gtf_cars.c/.h          # Generated table of the 25 car models
+├── gtf_cars.c/.h          # Generated table of the 31 vehicle models
+├── gtf_jobs.c/.h          # Taxi, delivery and vigilante jobs
+├── gtf_extras.c/.h        # Packages, weather, vibration, stats and settings
 ├── gtf_music.c/.h         # Loading-screen theme on the speaker
 ├── gtf_draw.c             # Rendering (map, sprites, HUD)
 ├── gtf_map.c/.h           # Streams map chunks from the SD card

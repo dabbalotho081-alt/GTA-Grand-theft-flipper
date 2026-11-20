@@ -153,6 +153,10 @@ static void enter_house(GTFGame* game, int i) {
         gtf_show_message(game, msg);
         return;
     }
+    if(p->in_car && gtf_car_models[game->cars[p->car_index].type].kind == GTF_KIND_BOAT) {
+        gtf_show_message(game, "No boats in the garage");
+        return;
+    }
     if(p->in_car) {
         int slot = free_slot(game, i);
         if(slot < 0) {

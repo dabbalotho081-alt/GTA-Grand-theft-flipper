@@ -5,6 +5,8 @@
 #include "gtf_music.h"
 #include "gtf_shops.h"
 #include "gtf_property.h"
+#include "gtf_jobs.h"
+#include "gtf_extras.h"
 
 _Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
 
@@ -285,7 +287,8 @@ static void draw_particles(Canvas* canvas, GTFGame* game, int cam_x, int cam_y, 
     for(int i = 0; i < MAX_PARTICLES; i++) {
         Particle* p = &game->particles[i];
         if(p->ttl == 0) continue;
-        if((p->type == ParticleSplat) != ground) continue;
+        bool on_ground = p->type == ParticleSplat || p->type == ParticleScorch || p->type == ParticleWake;
+        if(on_ground != ground) continue;
         int sx = (int)p->x - cam_x, sy = (int)p->y - cam_y;
         if(!on_screen(sx, sy, 8)) continue;
         switch(p->type) {
@@ -303,6 +306,27 @@ static void draw_particles(Canvas* canvas, GTFGame* game, int cam_x, int cam_y, 
         case ParticleSmoke:
             canvas_set_color(canvas, ColorBlack);
             canvas_draw_circle(canvas, sx, sy, 1 + (10 - p->ttl) / 4);
+            break;
+        case ParticleFire:
+            draw_sprite(canvas, (p->ttl + i) % 2 ? &spr_flame0 : &spr_flame1, sx, sy);
+            break;
+        case ParticleScorch:
+            // A dithered burn mark on the ground.
+            canvas_set_color(canvas, ColorBlack);
+            for(int dy = -3; dy <= 3; dy++) {
+                for(int dx = -5; dx <= 5; dx++) {
+                    if(dx * dx * 9 + dy * dy * 25 <= 225 && ((sx + dx + sy + dy) & 1)) canvas_draw_dot(canvas, sx + dx, sy + dy);
+                }
+            }
+            break;
+        case ParticleWake:
+            canvas_set_color(canvas, ColorWhite);
+            canvas_draw_dot(canvas, sx, sy);
+            if(p->ttl > 6) {
+                canvas_draw_dot(canvas, sx - 1, sy + 1);
+                canvas_draw_dot(canvas, sx + 1, sy + 1);
+            }
+            canvas_set_color(canvas, ColorBlack);
             break;
         case ParticleExplosion: {
             int r = 3 + (12 - p->ttl);
@@ -343,6 +367,20 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
             canvas_draw_line(canvas, x, 11, x, 13);
         }
     }
+    if(game->player.in_car) {
+        const Car* car = &game->cars[game->player.car_index];
+        int y = game->player.armor > 0 ? 16 : 8;
+        bool danger = car->health < 40 && (game->tick / 4) % 2;
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_rbox(canvas, 0, y, 44, 9, 2);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_rframe(canvas, 0, y, 44, 9, 2);
+        // Little car icon.
+        canvas_draw_box(canvas, 2, y + 3, 6, 3);
+        canvas_draw_line(canvas, 3, y + 2, 6, y + 2);
+        canvas_draw_frame(canvas, 10, y + 2, 32, 5);
+        if(!danger && car->health > 0) canvas_draw_box(canvas, 11, y + 3, (car->health * 30) / 100, 3);
+    }
 
     // Wanted stars; they flash while the chase is on.
     int stars = game->player.wanted_level;
@@ -365,6 +403,9 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
     canvas_set_color(canvas, ColorBlack);
     canvas_draw_rframe(canvas, 128 - mw, 0, mw, 10, 2);
     canvas_draw_str(canvas, 131 - mw, 8, money);
+    if(game->weather != WeatherClear) {
+        draw_sprite(canvas, game->weather == WeatherSnow ? &spr_icon_snow : &spr_icon_rain, 124 - mw, 5);
+    }
 
     if(gtf_armed(&game->player)) {
         static const GTFSprite* const ICONS[WEAPON_COUNT] = {
@@ -381,8 +422,9 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
         canvas_draw_str(canvas, icon->w + 2, 62, ammo);
     }
 
-    if(game->mode == ModeStory && game->story.timer > 0) {
-        int secs = (int)(game->story.timer / TICKS_PER_SECOND);
+    int32_t timer = game->mode == ModeStory ? game->story.timer : game->job.timer;
+    if(timer > 0) {
+        int secs = (int)(timer / TICKS_PER_SECOND);
         char t[16];
         snprintf(t, sizeof(t), "%d:%02d", secs / 60, secs % 60);
         bool urgent = secs < 10 && (game->tick / 4) % 2;
@@ -511,7 +553,7 @@ static void draw_alert(Canvas* canvas, int sx, int sy) {
 // Marker over an on-screen objective, or an arrow at the screen edge pointing to it.
 static void draw_objective(Canvas* canvas, GTFGame* game, int cam_x, int cam_y) {
     float wx, wy;
-    if(!gtf_story_target(game, &wx, &wy)) return;
+    if(!gtf_story_target(game, &wx, &wy) && !gtf_job_target(game, &wx, &wy)) return;
     int sx = (int)wx - cam_x, sy = (int)wy - cam_y;
     if(sx >= 4 && sx < SCREEN_W - 4 && sy >= 14 && sy < SCREEN_H - 12) {
         int bob = (int)((game->tick / 3) % 4);
@@ -615,10 +657,13 @@ static void draw_menu(Canvas* canvas, GTFGame* game) {
     canvas_draw_str_aligned(canvas, 64, 1, AlignCenter, AlignTop, "GRAND THEFT FLIPPER");
     canvas_set_font(canvas, FontSecondary);
 
-    const char* labels[5];
+    const char* labels[8];
     int n = gtf_menu_options(game, labels);
-    for(int i = 0; i < n; i++) {
-        int y = 10 + i * 9;
+    int first = game->menu_scroll;
+    if(first > 0) draw_arrow(canvas, 116, 11, DirUp, 2);
+    if(first + 5 < n) draw_arrow(canvas, 116, 52, DirDown, 2);
+    for(int i = first; i < n && i < first + 5; i++) {
+        int y = 10 + (i - first) * 9;
         if(i == game->menu_selection) {
             canvas_draw_rbox(canvas, 22, y, 84, 9, 2);
             canvas_set_color(canvas, ColorWhite);
@@ -668,6 +713,11 @@ static const char* const TIPS[] = {
     "Tip: buy a house at Kiez\nImmobilien to park cars.",
     "Tip: 25 cars to collect.\nThe best are the rarest.",
     "Tip: spot a Hyperion?\nIt tops 225 km/h.",
+    "Tip: hold Back for Odd\nJobs: taxi, food, justice.",
+    "Tip: 50 packages are\nhidden around Berlin.",
+    "Tip: smoking car? Get to\nLack & Go, or get out!",
+    "Tip: bikes can cut\nthrough the parks.",
+    "Tip: cops can't follow\nyou onto the lakes.",
 };
 
 static void draw_loading(Canvas* canvas, GTFGame* game) {
@@ -968,7 +1018,7 @@ static void draw_bar(Canvas* canvas, int x, int y, int w, float value, float max
 }
 
 static void draw_dealer(Canvas* canvas, GTFGame* game) {
-    int i = game->dealer_sel;
+    int i = gtf_dealer_order[game->dealer_sel];
     const GTFCarModel* m = &gtf_car_models[i];
     char buf[32];
 
@@ -990,7 +1040,7 @@ static void draw_dealer(Canvas* canvas, GTFGame* game) {
     canvas_set_color(canvas, ColorBlack);
     draw_xbm_2x(canvas, px, py, s->w, s->h, s->ink);
     canvas_draw_line(canvas, 2, 44, 42, 44);
-    snprintf(buf, sizeof(buf), "%d/%d", i + 1, GTF_CAR_TYPES);
+    snprintf(buf, sizeof(buf), "%d/%d", game->dealer_sel + 1, GTF_DEALER_COUNT);
     canvas_draw_str_aligned(canvas, 22, 53, AlignCenter, AlignBottom, buf);
 
     canvas_set_font(canvas, FontPrimary);
@@ -1002,7 +1052,8 @@ static void draw_dealer(Canvas* canvas, GTFGame* game) {
     canvas_draw_str(canvas, 97, 30, buf);
     canvas_draw_str(canvas, 46, 38, "Acc");
     draw_bar(canvas, 64, 33, 30, m->accel, 0.38f);
-    canvas_draw_str(canvas, 46, 46, gtf_rarity_names[m->rarity]);
+    snprintf(buf, sizeof(buf), "%s%s", gtf_rarity_names[m->rarity], m->kind == GTF_KIND_BIKE ? " bike" : "");
+    canvas_draw_str(canvas, 46, 46, buf);
 
     int owned = 0;
     for(int h = 0; h < GTF_HOUSE_COUNT; h++) {
@@ -1063,7 +1114,16 @@ static void draw_shop(Canvas* canvas, GTFGame* game) {
         }
         canvas_set_color(canvas, ColorBlack);
     }
-    if(type == ShopFood || type == ShopHospital) {
+    if(gtf_shop_can_rob(game)) {
+        int y = 13 + n * 8;
+        bool sel = game->shop_sel == n;
+        if(sel) canvas_draw_rbox(canvas, 1, y, 126, 8, 2);
+        canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
+        canvas_draw_str(canvas, 4, y + 7, game->robbed_until[game->shop_open] > game->tick ? "Rob the till (empty)" : "Rob the till!");
+        canvas_set_color(canvas, ColorBlack);
+        n++;
+    }
+    if((type == ShopFood || type == ShopHospital) && 13 + n * 8 + 8 <= 53) {
         char hp[16];
         snprintf(hp, sizeof(hp), "Health %d", p->health);
         canvas_draw_str(canvas, 4, 13 + n * 8 + 8, hp);
@@ -1211,6 +1271,112 @@ static void draw_city_map(Canvas* canvas, GTFGame* game) {
     canvas_set_color(canvas, ColorBlack);
 }
 
+// Rain streaks or snowflakes, inverted so they show on any background.
+static void draw_weather(Canvas* canvas, GTFGame* game) {
+    if(game->weather == WeatherClear) return;
+    canvas_set_color(canvas, ColorXOR);
+    for(int i = 0; i < 28; i++) {
+        uint32_t h = hash2(i, 77);
+        if(game->weather == WeatherRain) {
+            int x = (int)((h % 160) + game->tick * 2) % 160 - 16;
+            int y = (int)(((h >> 8) % 70) + game->tick * 5) % 70 - 4;
+            canvas_draw_line(canvas, x, y, x + 1, y + 3);
+        } else {
+            int drift = (int)((game->tick / 6 + h) % 5) - 2;
+            int x = (int)((h % 140) + drift) % 128;
+            int y = (int)(((h >> 8) % 70) + game->tick) % 70 - 3;
+            canvas_draw_dot(canvas, x, y);
+            if(h & 1) canvas_draw_dot(canvas, x + 1, y);
+        }
+    }
+    canvas_set_color(canvas, ColorBlack);
+}
+
+static void header(Canvas* canvas, const char* title, const char* right) {
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, 0, 0, SCREEN_W, 11);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str(canvas, 2, 9, title);
+    canvas_set_font(canvas, FontSecondary);
+    if(right) canvas_draw_str_aligned(canvas, 126, 9, AlignRight, AlignBottom, right);
+    canvas_set_color(canvas, ColorBlack);
+}
+
+static void draw_jobs(Canvas* canvas, GTFGame* game) {
+    char buf[40];
+    header(canvas, "Odd Jobs", game->job.type != JobNone ? "on duty" : NULL);
+    int rows = (JOB_COUNT - 1) + (game->job.type != JobNone ? 1 : 0);
+    for(int i = 0; i < rows; i++) {
+        int y = 13 + i * 10;
+        bool sel = i == game->jobs_sel;
+        if(sel) canvas_draw_rbox(canvas, 1, y, 126, 10, 2);
+        canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
+        if(i < JOB_COUNT - 1) {
+            JobType t = (JobType)(i + 1);
+            snprintf(buf, sizeof(buf), "%s%s", gtf_job_name(t), game->job.type == t ? " *" : "");
+        } else {
+            snprintf(buf, sizeof(buf), "End the shift");
+        }
+        canvas_draw_str(canvas, 4, y + 8, buf);
+        canvas_set_color(canvas, ColorBlack);
+    }
+    canvas_draw_line(canvas, 0, 54, SCREEN_W - 1, 54);
+    const char* hint = game->jobs_note;
+    if(!hint) hint = game->jobs_sel < JOB_COUNT - 1 ? gtf_job_needs((JobType)(game->jobs_sel + 1)) : "Stop working and keep the cash";
+    canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, hint);
+}
+
+static void draw_stats(Canvas* canvas, GTFGame* game) {
+    const Stats* st = &game->stats;
+    char rows[18][32];
+    char money[16];
+    int n = 0;
+    snprintf(rows[n++], 32, "Play time  %luh %02lum", (unsigned long)(st->play_seconds / 3600), (unsigned long)(st->play_seconds / 60 % 60));
+    // One tile is about 28 m and 8 pixels; distances are stored in hundredths of a pixel.
+    snprintf(rows[n++], 32, "Driven  %lu.%lu km", (unsigned long)(st->driven / 100 * 35 / 10000), (unsigned long)(st->driven / 100 * 35 / 1000 % 10));
+    snprintf(rows[n++], 32, "Walked  %lu.%lu km", (unsigned long)(st->walked / 100 * 35 / 10000), (unsigned long)(st->walked / 100 * 35 / 1000 % 10));
+    snprintf(rows[n++], 32, "Story missions  %d/%d", game->story.saved, gtf_mission_count);
+    snprintf(rows[n++], 32, "Packages  %d/%d", gtf_packages_found(game), GTF_PACKAGE_COUNT);
+    snprintf(rows[n++], 32, "Cars stolen  %u", st->cars_stolen);
+    snprintf(rows[n++], 32, "Cars blown up  %u", st->cars_blown_up);
+    snprintf(rows[n++], 32, "People wasted  %u", st->people_wasted);
+    snprintf(rows[n++], 32, "Cops wasted  %u", st->cops_wasted);
+    snprintf(rows[n++], 32, "Choppers downed  %u", st->helis_downed);
+    snprintf(rows[n++], 32, "Tanks destroyed  %u", st->tanks_destroyed);
+    snprintf(rows[n++], 32, "Taxi fares  %u", st->taxi_fares);
+    snprintf(rows[n++], 32, "Deliveries  %u", st->deliveries);
+    snprintf(rows[n++], 32, "Criminals caught  %u", st->criminals_caught);
+    snprintf(rows[n++], 32, "Stores robbed  %u", st->stores_robbed);
+    snprintf(rows[n++], 32, "Wasted %u  Busted %u", st->times_wasted, st->times_busted);
+    snprintf(rows[n++], 32, "Highest wanted  %u stars", st->max_wanted);
+    gtf_format_money(money, sizeof(money), (uint32_t)(st->most_money > 0 ? st->most_money : 0));
+    snprintf(rows[n++], 32, "Most money  %s", money);
+
+    header(canvas, "Stats", NULL);
+    for(int i = 0; i < 5 && game->stats_scroll + i < n; i++) {
+        canvas_draw_str(canvas, 3, 21 + i * 9, rows[game->stats_scroll + i]);
+    }
+    if(game->stats_scroll > 0) draw_arrow(canvas, 122, 14, DirUp, 2);
+    if(game->stats_scroll + 5 < n) draw_arrow(canvas, 122, 60, DirDown, 2);
+}
+
+static void draw_settings(Canvas* canvas, GTFGame* game) {
+    static const char* const NAMES[3] = {"Vibration", "Loading music", "Weather"};
+    const bool values[3] = {game->settings.vibration, game->settings.music, game->settings.weather};
+    header(canvas, "Settings", NULL);
+    for(int i = 0; i < 3; i++) {
+        int y = 14 + i * 11;
+        bool sel = i == game->settings_sel;
+        if(sel) canvas_draw_rbox(canvas, 1, y, 126, 11, 2);
+        canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
+        canvas_draw_str(canvas, 4, y + 9, NAMES[i]);
+        canvas_draw_str_aligned(canvas, 124, y + 9, AlignRight, AlignBottom, values[i] ? "On" : "Off");
+        canvas_set_color(canvas, ColorBlack);
+    }
+    canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, "OK: toggle   Back: save");
+}
+
 void gtf_game_draw(GTFGame* game, Canvas* canvas) {
     canvas_clear(canvas);
 
@@ -1243,6 +1409,15 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         return;
     case GameStateDealer:
         draw_dealer(canvas, game);
+        return;
+    case GameStateJobs:
+        draw_jobs(canvas, game);
+        return;
+    case GameStateStats:
+        draw_stats(canvas, game);
+        return;
+    case GameStateSettings:
+        draw_settings(canvas, game);
         return;
     case GameStateMenu:
         draw_menu(canvas, game);
@@ -1284,6 +1459,13 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
 
     draw_particles(canvas, game, cam_x, cam_y, true);
 
+    for(int i = 0; i < GTF_PACKAGE_COUNT; i++) {
+        if(gtf_package_found(game, i)) continue;
+        int sx = gtf_packages[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;
+        int sy = gtf_packages[i].ty * TILE_SIZE + TILE_SIZE / 2 - cam_y;
+        if(on_screen(sx, sy, 6)) draw_sprite(canvas, &spr_package, sx, sy - (int)((game->tick / 5) % 2));
+    }
+
     for(int i = 0; i < GTF_WEAPON_COUNT; i++) {
         if(game->weapon_timer[i] > 0) continue;
         int sx = gtf_weapon_spots[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;
@@ -1315,14 +1497,24 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         if(!on_screen(sx, sy, 6)) continue;
         bool fleeing = npc->state == NpcFlee;
         draw_sprite(canvas, &spr_ped[(game->tick / (fleeing ? 3 : 6) + i) % 2][npc->dir], sx, sy);
-        if(fleeing && !npc->is_target && (game->tick / 4 + i) % 3) draw_alert(canvas, sx, sy);
+        if(fleeing && npc->role == NpcRolePed && (game->tick / 4 + i) % 3) draw_alert(canvas, sx, sy);
+        if(npc->role == NpcRoleFare && (game->tick / 6) % 2) {
+            // A waving fare.
+            canvas_set_color(canvas, ColorWhite);
+            canvas_draw_rbox(canvas, sx - 4, sy - 13, 9, 8, 2);
+            canvas_set_color(canvas, ColorBlack);
+            canvas_draw_rframe(canvas, sx - 4, sy - 13, 9, 8, 2);
+            canvas_draw_str(canvas, sx - 2, sy - 6, "$");
+        }
     }
 
     for(int i = 0; i < MAX_CARS; i++) {
         Car* car = &game->cars[i];
         if(!car->active) continue;
         int sx = (int)car->x - cam_x, sy = (int)car->y - cam_y;
-        if(on_screen(sx, sy, 10)) draw_sprite(canvas, &spr_cars[car->type][car->dir], sx, sy);
+        if(!on_screen(sx, sy, 10)) continue;
+        draw_sprite(canvas, &spr_cars[car->type][car->dir], sx, sy);
+        if(car->fire) draw_sprite(canvas, (game->tick / 3) % 2 ? &spr_flame0 : &spr_flame1, sx, sy - 2);
     }
 
     for(int i = 0; i < MAX_COPS; i++) {
@@ -1359,6 +1551,7 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
     draw_tank(canvas, game, cam_x, cam_y);
     draw_particles(canvas, game, cam_x, cam_y, false);
     draw_heli(canvas, game, cam_x, cam_y);
+    draw_weather(canvas, game);
     draw_objective(canvas, game, cam_x, cam_y);
     draw_hud(canvas, game);
 }
