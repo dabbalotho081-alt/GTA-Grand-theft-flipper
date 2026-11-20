@@ -3,6 +3,7 @@
 #include "gtf_sprites.h"
 #include "gtf_story.h"
 #include "gtf_music.h"
+#include "gtf_shops.h"
 
 _Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
 
@@ -330,6 +331,17 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
     canvas_draw_rframe(canvas, 0, 0, 44, 9, 2);
     canvas_draw_frame(canvas, 10, 2, 32, 5);
     if(game->player.health > 0) canvas_draw_box(canvas, 11, 3, (game->player.health * 30) / 100, 3);
+    if(game->player.armor > 0) {
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_rbox(canvas, 0, 8, 44, 9, 2);
+        draw_sprite(canvas, &spr_armor, 5, 12);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_rframe(canvas, 0, 8, 44, 9, 2);
+        canvas_draw_frame(canvas, 10, 10, 32, 5);
+        for(int x = 11; x < 11 + (game->player.armor * 30) / 100; x += 2) {
+            canvas_draw_line(canvas, x, 11, x, 13);
+        }
+    }
 
     // Wanted stars; they flash while the chase is on.
     int stars = game->player.wanted_level;
@@ -345,7 +357,7 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
     }
 
     char money[12];
-    snprintf(money, sizeof(money), "$%d", game->player.score * 10);
+    snprintf(money, sizeof(money), "$%d", game->player.money);
     int mw = canvas_string_width(canvas, money) + 6;
     canvas_set_color(canvas, ColorWhite);
     canvas_draw_rbox(canvas, 128 - mw, 0, mw, 10, 2);
@@ -353,15 +365,19 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
     canvas_draw_rframe(canvas, 128 - mw, 0, mw, 10, 2);
     canvas_draw_str(canvas, 131 - mw, 8, money);
 
-    if(game->player.has_weapon) {
+    if(gtf_armed(&game->player)) {
+        static const GTFSprite* const ICONS[WEAPON_COUNT] = {
+            NULL, &spr_gun, &spr_smg, &spr_shotgun, &spr_rocket};
+        const GTFSprite* icon = ICONS[game->player.weapon];
         char ammo[8];
-        snprintf(ammo, sizeof(ammo), "%d", game->player.ammo);
+        snprintf(ammo, sizeof(ammo), "%d", game->player.ammo[game->player.weapon]);
+        int w = icon->w + canvas_string_width(canvas, ammo) + 5;
         canvas_set_color(canvas, ColorWhite);
-        canvas_draw_rbox(canvas, 0, 54, 27, 10, 2);
+        canvas_draw_rbox(canvas, 0, 54, w, 10, 2);
         canvas_set_color(canvas, ColorBlack);
-        canvas_draw_rframe(canvas, 0, 54, 27, 10, 2);
-        draw_sprite(canvas, &spr_gun, 7, 58);
-        canvas_draw_str(canvas, 14, 62, ammo);
+        canvas_draw_rframe(canvas, 0, 54, w, 10, 2);
+        draw_sprite(canvas, icon, 2 + icon->w / 2, 58);
+        canvas_draw_str(canvas, icon->w + 2, 62, ammo);
     }
 
     if(game->mode == ModeStory && game->story.timer > 0) {
@@ -379,6 +395,15 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
 
     // Objective messages take over the bottom banner for a few seconds.
     const char* banner = game->message_timer > 0 ? game->message : game->area_name;
+    if(game->message_timer == 0) {
+        for(int i = 0; i < GTF_SHOP_COUNT; i++) {
+            float sx = gtf_shops[i].tx * TILE_SIZE + TILE_SIZE / 2, sy = gtf_shops[i].ty * TILE_SIZE + TILE_SIZE / 2;
+            if(gtf_dist_sq(game->player.x, game->player.y, sx, sy) < 24 * 24) {
+                banner = gtf_shop_name((ShopType)gtf_shops[i].type);
+                break;
+            }
+        }
+    }
     if(banner) {
         int w = canvas_string_width(canvas, banner) + 8;
         int x = game->message_timer > 0 ? (SCREEN_W - w) / 2 : SCREEN_W - w;
@@ -578,17 +603,17 @@ static void draw_menu(Canvas* canvas, GTFGame* game) {
     canvas_draw_str_aligned(canvas, 64, 1, AlignCenter, AlignTop, "GRAND THEFT FLIPPER");
     canvas_set_font(canvas, FontSecondary);
 
-    const char* labels[3];
+    const char* labels[5];
     int n = gtf_menu_options(game, labels);
     for(int i = 0; i < n; i++) {
-        int y = 11 + i * 11;
+        int y = 10 + i * 9;
         if(i == game->menu_selection) {
-            canvas_draw_rbox(canvas, 22, y, 84, 11, 3);
+            canvas_draw_rbox(canvas, 22, y, 84, 9, 2);
             canvas_set_color(canvas, ColorWhite);
         } else {
-            canvas_draw_rframe(canvas, 22, y, 84, 11, 3);
+            canvas_draw_rframe(canvas, 22, y, 84, 9, 2);
         }
-        canvas_draw_str_aligned(canvas, 64, y + 2, AlignCenter, AlignTop, labels[i]);
+        canvas_draw_str_aligned(canvas, 64, y + 1, AlignCenter, AlignTop, labels[i]);
         canvas_set_color(canvas, ColorBlack);
     }
     canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, "Map (c) OpenStreetMap");
@@ -603,8 +628,10 @@ static void draw_end(Canvas* canvas, GTFGame* game) {
     canvas_draw_str_aligned(
         canvas, 64, 23, AlignCenter, AlignCenter, game->state == GameStateDead ? "W A S T E D" : "B U S T E D");
     canvas_set_font(canvas, FontSecondary);
-    char score_str[32];
-    snprintf(score_str, sizeof(score_str), "$%d  -  OK to continue", game->player.score * 10);
+    char score_str[40];
+    const char* next = game->mode != ModeClassic ? "OK: menu" :
+                       game->state == GameStateDead ? "OK: hospital" : "OK: police";
+    snprintf(score_str, sizeof(score_str), "$%d  -  %s", game->player.money, next);
     canvas_draw_rbox(canvas, 6, 36, 116, 11, 2);
     canvas_set_color(canvas, ColorBlack);
     canvas_draw_rframe(canvas, 6, 36, 116, 11, 2);
@@ -619,6 +646,11 @@ static const char* const TIPS[] = {
     "Tip: four stars bring\na helicopter.",
     "Tip: five stars bring\nthe army.",
     "Tip: cops can't bust\nyou while you drive.",
+    "Tip: Waffen Kurt sells\nguns and body armor.",
+    "Tip: Lack & Go garages\nclear your stars.",
+    "Tip: an Imbiss doener\nheals you up.",
+    "Tip: safehouses save\nyour money and guns.",
+    "Tip: tap Back to switch\nweapons, hold for menu.",
 };
 
 static void draw_loading(Canvas* canvas, GTFGame* game) {
@@ -719,6 +751,200 @@ static void draw_story_screen(Canvas* canvas, GTFGame* game) {
     }
 }
 
+static const GTFSprite* shop_sign(ShopType type) {
+    static const GTFSprite* const SIGNS[SHOP_TYPE_COUNT] = {
+        &spr_sign_gun, &spr_sign_food, &spr_sign_spray, &spr_sign_hospital, &spr_sign_police, &spr_sign_safe};
+    return SIGNS[type];
+}
+
+static void draw_shop_markers(Canvas* canvas, GTFGame* game, int cam_x, int cam_y) {
+    for(int i = 0; i < GTF_SHOP_COUNT; i++) {
+        int sx = gtf_shops[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;
+        int sy = gtf_shops[i].ty * TILE_SIZE + TILE_SIZE / 2 - cam_y;
+        if(!on_screen(sx, sy, 10)) continue;
+        ShopType type = (ShopType)gtf_shops[i].type;
+        if(type == ShopSpray) {
+            // Garage door outline on the road.
+            canvas_set_color(canvas, ColorBlack);
+            for(int k = -8; k <= 8; k += 2) {
+                canvas_draw_dot(canvas, sx + k, sy - 8);
+                canvas_draw_dot(canvas, sx + k, sy + 8);
+                canvas_draw_dot(canvas, sx - 8, sy + k);
+                canvas_draw_dot(canvas, sx + 8, sy + k);
+            }
+        }
+        bool here = game->shop_inside == i;
+        canvas_set_color(canvas, here ? ColorBlack : ColorWhite);
+        canvas_draw_rbox(canvas, sx - 6, sy - 6, 13, 13, 2);
+        canvas_set_color(canvas, here ? ColorWhite : ColorBlack);
+        canvas_draw_rframe(canvas, sx - 6, sy - 6, 13, 13, 2);
+        if(!here && (game->tick / 8) % 2) canvas_draw_rframe(canvas, sx - 7, sy - 7, 15, 15, 3);
+        canvas_set_color(canvas, ColorBlack);
+        draw_sprite(canvas, shop_sign(type), sx, sy);
+    }
+}
+
+static void draw_shop(Canvas* canvas, GTFGame* game) {
+    ShopType type = (ShopType)gtf_shops[game->shop_open].type;
+    const ShopItem* items;
+    int n = gtf_shop_items(type, &items);
+    Player* p = &game->player;
+
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, 0, 0, SCREEN_W, 11);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str(canvas, 16, 9, gtf_shop_name(type));
+    canvas_set_font(canvas, FontSecondary);
+    char money[16];
+    snprintf(money, sizeof(money), "$%d", p->money);
+    canvas_draw_str_aligned(canvas, 126, 9, AlignRight, AlignBottom, money);
+    canvas_draw_rbox(canvas, 1, 1, 12, 9, 2);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_set_bitmap_mode(canvas, true);
+    const GTFSprite* sign = shop_sign(type);
+    canvas_draw_xbm(canvas, 7 - sign->w / 2, 5 - sign->h / 2, sign->w, sign->h, sign->ink);
+
+    for(int i = 0; i < n; i++) {
+        int y = 13 + i * 8;
+        bool sel = i == game->shop_sel;
+        if(sel) canvas_draw_rbox(canvas, 1, y, 126, 8, 2);
+        canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
+        canvas_draw_str(canvas, 4, y + 7, items[i].name);
+        char price[16];
+        snprintf(price, sizeof(price), "$%d", items[i].price);
+        canvas_draw_str_aligned(canvas, 124, y + 7, AlignRight, AlignBottom, price);
+        if(items[i].kind == ItemWeapon && p->ammo[items[i].value] > 0) {
+            char owned[12];
+            snprintf(owned, sizeof(owned), "%d", p->ammo[items[i].value]);
+            canvas_draw_str_aligned(canvas, 92, y + 7, AlignRight, AlignBottom, owned);
+        } else if(items[i].kind == ItemArmor && p->armor > 0) {
+            char owned[12];
+            snprintf(owned, sizeof(owned), "%d", p->armor);
+            canvas_draw_str_aligned(canvas, 92, y + 7, AlignRight, AlignBottom, owned);
+        }
+        canvas_set_color(canvas, ColorBlack);
+    }
+    if(type == ShopFood || type == ShopHospital) {
+        char hp[16];
+        snprintf(hp, sizeof(hp), "Health %d", p->health);
+        canvas_draw_str(canvas, 4, 13 + n * 8 + 8, hp);
+    }
+    canvas_draw_line(canvas, 0, 54, SCREEN_W - 1, 54);
+    canvas_draw_str_aligned(
+        canvas, 64, 63, AlignCenter, AlignBottom, game->shop_note ? game->shop_note : "OK: buy   Back: leave");
+}
+
+// Map pin: a framed 7x7 tile with a 3x3 symbol inside.
+static void map_glyph(Canvas* canvas, int x, int y, ShopType type) {
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_box(canvas, x - 3, y - 3, 7, 7);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_frame(canvas, x - 3, y - 3, 7, 7);
+    switch(type) {
+    case ShopGun:
+        canvas_draw_dot(canvas, x - 1, y - 1);
+        canvas_draw_dot(canvas, x + 1, y - 1);
+        canvas_draw_dot(canvas, x, y);
+        canvas_draw_dot(canvas, x - 1, y + 1);
+        canvas_draw_dot(canvas, x + 1, y + 1);
+        break;
+    case ShopFood:
+        canvas_draw_dot(canvas, x, y - 1);
+        canvas_draw_line(canvas, x - 1, y, x + 1, y);
+        canvas_draw_dot(canvas, x, y + 1);
+        break;
+    case ShopSpray:
+        canvas_draw_frame(canvas, x - 1, y - 1, 3, 3);
+        break;
+    case ShopHospital:
+        canvas_draw_line(canvas, x - 1, y, x + 1, y);
+        canvas_draw_line(canvas, x, y - 1, x, y + 1);
+        canvas_draw_frame(canvas, x - 2, y - 2, 5, 5);
+        break;
+    case ShopPolice:
+        canvas_draw_box(canvas, x - 1, y - 1, 3, 3);
+        break;
+    default:
+        canvas_draw_dot(canvas, x, y - 1);
+        canvas_draw_line(canvas, x - 1, y, x + 1, y);
+        canvas_draw_dot(canvas, x - 1, y + 1);
+        canvas_draw_dot(canvas, x + 1, y + 1);
+        break;
+    }
+}
+
+#define MAP_TOP 10
+
+static void draw_city_map(Canvas* canvas, GTFGame* game) {
+    int mx = game->map_x, my = game->map_y;
+    int view_h = SCREEN_H - MAP_TOP;
+    const int row_bytes = (GTF_OVERVIEW_W + 7) / 8;
+    uint8_t row[SCREEN_W / 8];
+
+    // Copy the visible part of the overview one row at a time.
+    canvas_set_bitmap_mode(canvas, true);
+    canvas_set_color(canvas, ColorBlack);
+    for(int y = 0; y < view_h; y++) {
+        int oy = my + y;
+        if(oy < 0 || oy >= GTF_OVERVIEW_H) continue;
+        memset(row, 0, sizeof(row));
+        for(int x = 0; x < SCREEN_W; x++) {
+            int ox = mx + x;
+            if(ox < 0 || ox >= GTF_OVERVIEW_W) continue;
+            if(gtf_overview[oy * row_bytes + ox / 8] & (1 << (ox % 8))) row[x / 8] |= 1 << (x % 8);
+        }
+        canvas_draw_xbm(canvas, 0, MAP_TOP + y, SCREEN_W, 1, row);
+    }
+
+    const int scale = TILE_SIZE * GTF_OVERVIEW_SCALE;
+    for(int i = 0; i < GTF_SHOP_COUNT; i++) {
+        if(game->map_filter && gtf_shops[i].type != game->map_filter - 1) continue;
+        int x = gtf_shops[i].tx / GTF_OVERVIEW_SCALE - mx;
+        int y = gtf_shops[i].ty / GTF_OVERVIEW_SCALE - my + MAP_TOP;
+        if(x >= 3 && x < SCREEN_W - 3 && y >= MAP_TOP + 3 && y < SCREEN_H - 3) {
+            map_glyph(canvas, x, y, (ShopType)gtf_shops[i].type);
+        }
+    }
+
+    float tx, ty;
+    if(gtf_story_target(game, &tx, &ty) && (game->tick / 4) % 2) {
+        int x = (int)tx / scale - mx, y = (int)ty / scale - my + MAP_TOP;
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_circle(canvas, x, y, 4);
+        canvas_draw_circle(canvas, x, y, 2);
+    }
+
+    int px = (int)game->player.x / scale - mx, py = (int)game->player.y / scale - my + MAP_TOP;
+    // You: an arrow pointing the way you face, with a pulsing ring.
+    static const int8_t TIP_DX[] = {0, 0, -3, 3};
+    static const int8_t TIP_DY[] = {-3, 3, 0, 0};
+    Direction facing = game->player.dir;
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_disc(canvas, px, py, 6);
+    canvas_set_color(canvas, ColorBlack);
+    if((game->tick / 3) % 2) canvas_draw_circle(canvas, px, py, 6);
+    draw_arrow(canvas, px + TIP_DX[facing], py + TIP_DY[facing], facing, 3);
+
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, 0, 0, SCREEN_W, MAP_TOP - 1);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_set_font(canvas, FontSecondary);
+    static const char* const FILTERS[SHOP_TYPE_COUNT + 1] = {
+        "All places", "Guns", "Food", "Respray", "Hospitals", "Police", "Safehouses"};
+    canvas_draw_str(canvas, 2, 8, "MAP:");
+    int fx = 24;
+    if(game->map_filter) {
+        canvas_set_color(canvas, ColorWhite);
+        map_glyph(canvas, fx + 3, 4, (ShopType)(game->map_filter - 1));
+        fx += 9;
+        canvas_set_color(canvas, ColorWhite);
+    }
+    canvas_draw_str(canvas, fx, 8, FILTERS[game->map_filter]);
+    canvas_draw_str_aligned(canvas, 126, 8, AlignRight, AlignBottom, "OK: next");
+    canvas_set_color(canvas, ColorBlack);
+}
+
 void gtf_game_draw(GTFGame* game, Canvas* canvas) {
     canvas_clear(canvas);
 
@@ -736,6 +962,12 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         return;
     case GameStateTitle:
         draw_title(canvas, game);
+        return;
+    case GameStateShop:
+        draw_shop(canvas, game);
+        return;
+    case GameStateMap:
+        draw_city_map(canvas, game);
         return;
     case GameStateMenu:
         draw_menu(canvas, game);
@@ -788,6 +1020,8 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         if((game->tick / 6) % 2) canvas_draw_rframe(canvas, sx - 7, sy - 5, 15, 9, 2);
         draw_sprite(canvas, &spr_gun, sx, sy - 1);
     }
+
+    draw_shop_markers(canvas, game, cam_x, cam_y);
 
     for(int i = 0; i < GTF_PLANE_COUNT; i++) {
         int sx = gtf_plane_spots[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;

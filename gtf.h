@@ -59,7 +59,29 @@ typedef enum {
     GameStateMissionPassed,
     GameStateMissionFailed,
     GameStateStoryEnd,
+    GameStateShop,
+    GameStateMap,
 } GameState;
+
+typedef enum {
+    WeaponNone,
+    WeaponPistol,
+    WeaponSMG,
+    WeaponShotgun,
+    WeaponRocket,
+    WEAPON_COUNT,
+} WeaponType;
+
+// Values must match SHOP_TYPES in tools/gen_berlin_map.py.
+typedef enum {
+    ShopGun,
+    ShopFood,
+    ShopSpray,
+    ShopHospital,
+    ShopPolice,
+    ShopSafe,
+    SHOP_TYPE_COUNT,
+} ShopType;
 
 typedef enum {
     ModeClassic,
@@ -94,9 +116,11 @@ typedef struct {
     int health;
     int wanted_level;
     int wanted_timer;
-    int score;
-    bool has_weapon;
-    int ammo;
+    int money;
+    int armor;
+    WeaponType weapon;
+    uint8_t ammo[WEAPON_COUNT];
+    uint8_t fire_cooldown;
     uint16_t anim;
 } Player;
 
@@ -162,6 +186,7 @@ typedef struct {
     bool from_player;
     BulletKind kind;
     uint8_t ttl;
+    uint8_t damage;
 } Bullet;
 
 typedef struct {
@@ -219,6 +244,13 @@ typedef struct {
     uint8_t tip;
     uint8_t keys_held;
     Direction last_key_dir;
+    bool ok_held;
+    int shop_open;
+    int shop_inside;
+    uint8_t shop_sel;
+    const char* shop_note;
+    int map_x, map_y;
+    uint8_t map_filter; // 0 shows every shop, otherwise ShopType + 1
     int menu_selection;
     bool has_game;
     bool running;
@@ -232,7 +264,13 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input);
 void gtf_game_draw(GTFGame* game, Canvas* canvas);
 int gtf_menu_options(GTFGame* game, const char** labels);
 
-// Shared helpers used by story mode.
+static inline bool gtf_armed(const Player* p) {
+    return p->weapon != WeaponNone && p->ammo[p->weapon] > 0;
+}
+
+// Shared helpers used by story mode and shops.
+void gtf_hurt_player(GTFGame* game, int damage);
+void gtf_smoke(GTFGame* game, float x, float y);
 void gtf_reset_world(GTFGame* game, float x, float y);
 void gtf_place_xy(const char* name, float* x, float* y);
 void gtf_set_wanted(GTFGame* game, int level);

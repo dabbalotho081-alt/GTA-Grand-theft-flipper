@@ -43,8 +43,9 @@ Terminal 1.
 | Button | On foot | In car |
 |--------|---------|--------|
 | D-pad (hold) | Walk | Accelerate / steer; hold the opposite direction to brake and reverse |
-| OK | Steal a nearby car, or shoot if armed | Get out |
-| Back | Pause menu | Get out |
+| OK | Steal a nearby car, or shoot (hold for the SMG) | Get out |
+| Back (tap) | Switch weapon | Get out |
+| Back (hold) | Pause menu | Pause menu |
 
 ## Modes
 
@@ -74,6 +75,38 @@ menu picks up where you left off.
 - You get **BUSTED** if a cop catches you on foot or in a stopped car, and **WASTED** if your health runs out
 - Stand in a park to heal
 - Wanted level goes down over time if you stay out of trouble
+
+## City services
+
+There are 76 places across Berlin, each marked on the street with a sign. Walk in (or, for the
+garage, drive in) to use one.
+
+| Place | What it does |
+|-------|--------------|
+| **Waffen Kurt** (gun shop) | Pistol $500, SMG $1500, shotgun $1200, rocket launcher $5000, body armor $800. Buying a gun you own adds ammo |
+| **Imbiss** | Doener, currywurst, falafel wrap or mate soda to heal |
+| **Lack & Go** (respray) | Drive in for a new paint job that clears your wanted level for $500 |
+| **Hospital** | Full treatment for $200. In Classic mode you wake up at the nearest one after getting wasted |
+| **Polizei** | In Classic mode you're bailed out at the nearest one after getting busted. Walking in with stars gets you busted |
+| **Safehouse** | Saves your money, weapons and armor. Classic mode starts from your last safehouse |
+
+Getting wasted or busted in Classic mode costs $500 and your weapons, then you carry on.
+
+### Weapons
+
+| Weapon | Notes |
+|--------|-------|
+| Pistol | Single shots. Free ammo at the weapon pickups around the city |
+| SMG | Fires continuously while OK is held |
+| Shotgun | Three-pellet spread, short range, double damage |
+| Rocket launcher | Explodes on impact. The best answer to helicopters and tanks |
+| Body armor | Absorbs damage before your health |
+
+### City map
+
+Hold Back for the pause menu and open **City Map** to see the whole city, with the D-pad to scroll.
+OK cycles the filter between all places and each type of shop. In story mode the current
+objective is circled.
 
 ### Pedestrians
 
@@ -121,6 +154,8 @@ Sprites are written as ASCII art in `tools/gen_sprites.py`, which generates `gtf
 
 ![Story mode, helicopter and tank](docs/story.png)
 
+![Shops, weapons and the city map](docs/shops.png)
+
 ## Building
 
 With [uFBT](https://github.com/flipperdevices/flipperzero-ufbt):
@@ -167,6 +202,7 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── gtf.h                  # Game structs and constants
 ├── gtf_game.c             # Game logic, AI, physics
 ├── gtf_story.c/.h         # Story missions, briefings, save file
+├── gtf_shops.c/.h         # Shops, respray, hospitals, police, safehouse saves
 ├── gtf_music.c/.h         # Loading-screen theme on the speaker
 ├── gtf_draw.c             # Rendering (map, sprites, HUD)
 ├── gtf_map.c/.h           # Streams map chunks from the SD card

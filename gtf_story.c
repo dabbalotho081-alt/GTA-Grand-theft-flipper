@@ -160,7 +160,7 @@ static void complete_step(GTFGame* game) {
         begin_step(game);
         return;
     }
-    game->player.score += game->story.reward;
+    game->player.money += game->story.reward * 10;
     game->has_game = false;
     game->state = GameStateMissionPassed;
 }
@@ -188,7 +188,8 @@ void gtf_story_target_killed(GTFGame* game) {
 }
 
 bool gtf_story_target(GTFGame* game, float* x, float* y) {
-    if(game->mode != ModeStory || game->state != GameStatePlaying) return false;
+    // A mission is in progress whenever story mode has a live game (playing, paused or on the map).
+    if(game->mode != ModeStory || !game->has_game) return false;
     const MissionStep* s = current_step(game);
     if(!s->place) return false;
     if(s->type == StepKill && game->story.target_spawned) {
@@ -235,7 +236,7 @@ void gtf_story_tick(GTFGame* game) {
         if(p->wanted_level == 0) complete_step(game);
         break;
     case StepGetWeapon:
-        if(p->has_weapon) complete_step(game);
+        if(gtf_armed(p)) complete_step(game);
         break;
     case StepKill:
         if(!game->story.target_spawned &&

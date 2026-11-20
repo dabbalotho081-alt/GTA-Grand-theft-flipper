@@ -2,6 +2,7 @@
 #include "gtf_map.h"
 #include "gtf_story.h"
 #include "gtf_music.h"
+#include "gtf_shops.h"
 
 static uint32_t rand_seed = 42;
 
@@ -115,7 +116,8 @@ static void spawn_bullet(
     float vy,
     bool from_player,
     BulletKind kind,
-    uint8_t ttl) {
+    uint8_t ttl,
+    uint8_t damage) {
     for(int i = 0; i < MAX_BULLETS; i++) {
         Bullet* b = &game->bullets[i];
         if(b->active) continue;
@@ -127,6 +129,7 @@ static void spawn_bullet(
         b->from_player = from_player;
         b->kind = kind;
         b->ttl = ttl;
+        b->damage = damage;
         return;
     }
 }
@@ -285,7 +288,7 @@ void gtf_game_init(GTFGame* game) {
     game->mutex = mutex;
     game->running = true;
     game->state = GameStateLoading;
-    game->tip = (uint8_t)(furi_get_tick() % 7);
+    game->tip = (uint8_t)(furi_get_tick() % 251);
 }
 
 void gtf_loading_begin(GTFGame* game) {
@@ -341,6 +344,8 @@ void gtf_reset_world(GTFGame* game, float x, float y) {
     for(int i = 0; i < MAX_NPCS; i++) place_npc(game, &game->npcs[i], false);
 
     game->keys_held = 0;
+    game->ok_held = false;
+    game->shop_inside = -1;
     game->area_name = NULL;
     game->cam_fx = p->x - SCREEN_W / 2;
     game->cam_fy = p->y - SCREEN_H / 2;
@@ -351,9 +356,11 @@ void gtf_reset_world(GTFGame* game, float x, float y) {
 
 static void new_classic_game(GTFGame* game) {
     game->mode = ModeClassic;
-    gtf_reset_world(
-        game, (float)(GTF_START_TX * TILE_SIZE + TILE_SIZE / 2),
-        (float)(GTF_START_TY * TILE_SIZE + TILE_SIZE / 2));
+    if(!gtf_classic_load(game)) {
+        gtf_reset_world(
+            game, (float)(GTF_START_TX * TILE_SIZE + TILE_SIZE / 2),
+            (float)(GTF_START_TY * TILE_SIZE + TILE_SIZE / 2));
+    }
     game->state = GameStatePlaying;
 }
 
@@ -407,10 +414,10 @@ static void alarm(GTFGame* game, float x, float y, int radius, bool need_sight) 
     }
 }
 
-static void kill_npc(GTFGame* game, NPC* npc, int score) {
+static void kill_npc(GTFGame* game, NPC* npc, int money) {
     spawn_particle(game, ParticleSplat, npc->x, npc->y, 0, 0, 150);
     npc->active = false;
-    game->player.score += score;
+    game->player.money += money;
     bump_wanted(game, 1);
     alarm(game, npc->x, npc->y, 70, true);
     if(npc->is_target) {
@@ -419,9 +426,9 @@ static void kill_npc(GTFGame* game, NPC* npc, int score) {
     }
 }
 
-static void hurt_npc(GTFGame* game, NPC* npc, int damage, int score) {
+static void hurt_npc(GTFGame* game, NPC* npc, int damage, int money) {
     if(npc->hp <= damage) {
-        kill_npc(game, npc, score);
+        kill_npc(game, npc, money);
         return;
     }
     npc->hp -= damage;
@@ -440,7 +447,7 @@ static void update_npcs(GTFGame* game) {
         }
 
         float d2 = gtf_dist_sq(npc->x, npc->y, p->x, p->y);
-        if(!p->in_car && p->has_weapon && d2 < 40 * 40 && line_of_sight(npc->x, npc->y, p->x, p->y)) {
+        if(!p->in_car && gtf_armed(p) && d2 < 40 * 40 && line_of_sight(npc->x, npc->y, p->x, p->y)) {
             scare(game, npc, 120);
         }
         if(p->in_car && p->car_speed > 2.0f && d2 < 20 * 20) scare(game, npc, 40);
@@ -535,12 +542,48 @@ static void update_car_ai(GTFGame* game) {
 
 // --- Damage ---------------------------------------------------------------
 
-static void hurt_player(GTFGame* game, int damage) {
+void gtf_hurt_player(GTFGame* game, int damage) {
+    Player* p = &game->player;
+    int absorbed = p->armor < damage ? p->armor : damage;
+    p->armor -= absorbed;
+    damage -= absorbed;
     game->player.health -= damage;
     game->shake = 6;
     if(game->player.health <= 0) {
         game->player.health = 0;
         game->state = GameStateDead;
+    }
+}
+
+static void explode(GTFGame* game, float x, float y);
+
+static void damage_heli(GTFGame* game, int damage) {
+    Heli* h = &game->heli;
+    if(!h->active) return;
+    h->hp -= damage;
+    if(h->hp <= 0) {
+        h->active = false;
+        game->player.money += 1000;
+        explode(game, h->x, h->y);
+    }
+}
+
+static void damage_tank(GTFGame* game, int damage) {
+    Tank* t = &game->tank;
+    if(!t->active) return;
+    t->hp -= damage;
+    if(t->hp <= 0) {
+        t->active = false;
+        game->player.money += 1500;
+        explode(game, t->x, t->y);
+    }
+}
+
+void gtf_smoke(GTFGame* game, float x, float y) {
+    for(int i = 0; i < 6; i++) {
+        spawn_particle(
+            game, ParticleSmoke, x + rand_range(-4, 4), y + rand_range(-4, 4),
+            (float)rand_range(-4, 4) / 10.0f, (float)rand_range(-4, 4) / 10.0f, 10);
     }
 }
 
@@ -550,8 +593,11 @@ static void explode(GTFGame* game, float x, float y) {
     game->shake = 8;
     const float r2 = 16 * 16;
 
+    if(gtf_dist_sq(game->heli.x, game->heli.y, x, y) < r2) damage_heli(game, 6);
+    if(gtf_dist_sq(game->tank.x, game->tank.y, x, y) < r2) damage_tank(game, 6);
+
     Player* p = &game->player;
-    if(gtf_dist_sq(p->x, p->y, x, y) < r2) hurt_player(game, p->in_car ? 25 : 40);
+    if(gtf_dist_sq(p->x, p->y, x, y) < r2) gtf_hurt_player(game, p->in_car ? 25 : 40);
     for(int i = 0; i < MAX_NPCS; i++) {
         NPC* npc = &game->npcs[i];
         if(npc->active && gtf_dist_sq(npc->x, npc->y, x, y) < r2) kill_npc(game, npc, 0);
@@ -621,7 +667,7 @@ static void update_cops(GTFGame* game) {
         if(p->wanted_level >= 4 && (game->tick + i * 7) % 30 == 0) {
             float vx, vy;
             aim(p->x - cop->x, p->y - cop->y, BULLET_SPEED, &vx, &vy);
-            spawn_bullet(game, cop->x, cop->y, vx, vy, false, BulletNormal, 30);
+            spawn_bullet(game, cop->x, cop->y, vx, vy, false, BulletNormal, 30, 1);
         }
     }
 }
@@ -658,7 +704,7 @@ static void update_heli(GTFGame* game) {
     if(--h->fire_timer <= 0) {
         float vx, vy;
         aim(p->x - h->x, p->y - h->y, 3.5f, &vx, &vy);
-        spawn_bullet(game, h->x, h->y, vx, vy, false, BulletAir, 40);
+        spawn_bullet(game, h->x, h->y, vx, vy, false, BulletAir, 40, 1);
         h->fire_timer = 35;
     }
 }
@@ -692,7 +738,7 @@ static void update_tank(GTFGame* game) {
         Car* car = &game->cars[i];
         if(!car->active || gtf_dist_sq(car->x, car->y, t->x, t->y) > 9 * 9) continue;
         if(car->occupied) {
-            if(game->tick % 4 == 0) hurt_player(game, 4);
+            if(game->tick % 4 == 0) gtf_hurt_player(game, 4);
         } else {
             spawn_particle(game, ParticleExplosion, car->x, car->y, 0, 0, 10);
             car->active = false;
@@ -704,14 +750,14 @@ static void update_tank(GTFGame* game) {
         if(npc->active && gtf_dist_sq(npc->x, npc->y, t->x, t->y) < 7 * 7) kill_npc(game, npc, 0);
     }
     if(!p->in_car && gtf_dist_sq(p->x, p->y, t->x, t->y) < 7 * 7 && game->tick % 4 == 0) {
-        hurt_player(game, 10);
+        gtf_hurt_player(game, 10);
     }
 
     if(--t->fire_timer <= 0 && gtf_dist_sq(t->x, t->y, p->x, p->y) < 110 * 110 &&
        line_of_sight(t->x, t->y, p->x, p->y)) {
         spawn_bullet(
             game, t->x + t->aim_x * 8, t->y + t->aim_y * 8, t->aim_x * SHELL_SPEED,
-            t->aim_y * SHELL_SPEED, false, BulletShell, 50);
+            t->aim_y * SHELL_SPEED, false, BulletShell, 50, 6);
         spawn_particle(game, ParticleFlash, t->x + t->aim_x * 9, t->y + t->aim_y * 9, 0, 0, 2);
         t->fire_timer = 70;
     }
@@ -723,47 +769,46 @@ static bool hit_box(Bullet* b, float x, float y, float half) {
     return check_collision(b->x - 1, b->y - 1, 2, 2, x - half, y - half, half * 2, half * 2);
 }
 
+// Rockets blow up on whatever they touch; bullets deal their own damage.
+static bool impact(GTFGame* game, Bullet* b) {
+    b->active = false;
+    if(b->kind == BulletShell) {
+        explode(game, b->x, b->y);
+        return true;
+    }
+    return false;
+}
+
 static void bullet_from_player(GTFGame* game, Bullet* b) {
     for(int n = 0; n < MAX_NPCS && b->active; n++) {
         NPC* npc = &game->npcs[n];
         if(npc->active && hit_box(b, npc->x, npc->y, 2.5f)) {
-            hurt_npc(game, npc, 1, 10);
-            b->active = false;
+            if(!impact(game, b)) hurt_npc(game, npc, b->damage, 100);
         }
     }
     for(int c = 0; c < MAX_COPS && b->active; c++) {
         Cop* cop = &game->cops[c];
         if(!cop->active || !hit_box(b, cop->x, cop->y, 3)) continue;
+        if(impact(game, b)) break;
         if(cop->in_car) {
             spawn_sparks(game, cop->x, cop->y);
         } else {
             spawn_particle(game, ParticleSplat, cop->x, cop->y, 0, 0, 150);
         }
         cop->active = false;
-        b->active = false;
-        game->player.score += 50;
+        game->player.money += 500;
         bump_wanted(game, 1);
         alarm(game, cop->x, cop->y, 70, true);
     }
     Heli* h = &game->heli;
     if(b->active && h->active && hit_box(b, h->x, h->y, 7)) {
-        b->active = false;
         spawn_sparks(game, b->x, b->y);
-        if(--h->hp <= 0) {
-            h->active = false;
-            explode(game, h->x, h->y);
-            game->player.score += 100;
-        }
+        if(!impact(game, b)) damage_heli(game, b->damage);
     }
     Tank* t = &game->tank;
     if(b->active && t->active && hit_box(b, t->x, t->y, 6)) {
-        b->active = false;
         spawn_sparks(game, b->x, b->y);
-        if(--t->hp <= 0) {
-            t->active = false;
-            explode(game, t->x, t->y);
-            game->player.score += 150;
-        }
+        if(!impact(game, b)) damage_tank(game, b->damage);
     }
 }
 
@@ -797,7 +842,7 @@ static void update_bullets(GTFGame* game) {
                 explode(game, b->x, b->y);
             } else {
                 spawn_sparks(game, b->x, b->y);
-                hurt_player(game, p->in_car ? 10 : 20);
+                gtf_hurt_player(game, p->in_car ? 10 : 20);
             }
         }
         if(game->state != GameStatePlaying) return;
@@ -834,7 +879,7 @@ static void enter_car(GTFGame* game, int index) {
     p->x = car->x;
     p->y = car->y;
     car->occupied = true;
-    p->score += 5;
+    p->money += 50;
     if(p->wanted_level < 1) bump_wanted(game, 1);
     alarm(game, car->x, car->y, 50, true);
 }
@@ -865,16 +910,58 @@ static void exit_car(GTFGame* game) {
     p->y = car->y;
 }
 
-static void try_shoot(GTFGame* game) {
+static const char* const WEAPON_NAMES[WEAPON_COUNT] = {
+    "Unarmed", "Pistol", "SMG", "Shotgun", "Rocket launcher"};
+static const uint8_t WEAPON_COOLDOWN[WEAPON_COUNT] = {0, 6, 3, 14, 30};
+
+// Switches to the next weapon that has ammo, ending with bare hands.
+static void cycle_weapon(GTFGame* game, bool announce) {
     Player* p = &game->player;
-    if(!p->has_weapon || p->ammo <= 0) return;
-    spawn_bullet(
-        game, p->x, p->y, DIR_DX[p->dir] * BULLET_SPEED, DIR_DY[p->dir] * BULLET_SPEED, true,
-        BulletNormal, 30);
-    spawn_particle(game, ParticleFlash, p->x + DIR_DX[p->dir] * 5, p->y + DIR_DY[p->dir] * 5, 0, 0, 2);
+    int w = p->weapon;
+    for(int i = 0; i < WEAPON_COUNT; i++) {
+        w = (w + 1) % WEAPON_COUNT;
+        if(w == WeaponNone || p->ammo[w] > 0) break;
+    }
+    p->weapon = (WeaponType)w;
+    if(announce) gtf_show_message(game, WEAPON_NAMES[w]);
+}
+
+static void fire_weapon(GTFGame* game) {
+    Player* p = &game->player;
+    if(!gtf_armed(p) || p->fire_cooldown > 0) return;
+    float dx = DIR_DX[p->dir], dy = DIR_DY[p->dir];
+    float sx = -dy, sy = dx;
+    switch(p->weapon) {
+    case WeaponPistol:
+        spawn_bullet(game, p->x, p->y, dx * BULLET_SPEED, dy * BULLET_SPEED, true, BulletNormal, 30, 1);
+        break;
+    case WeaponSMG: {
+        float spread = (float)rand_range(-3, 3) / 10.0f;
+        spawn_bullet(
+            game, p->x, p->y, (dx + sx * spread) * 4.5f, (dy + sy * spread) * 4.5f, true,
+            BulletNormal, 26, 1);
+        break;
+    }
+    case WeaponShotgun:
+        for(int k = -1; k <= 1; k++) {
+            spawn_bullet(
+                game, p->x, p->y, (dx + sx * k * 0.25f) * BULLET_SPEED,
+                (dy + sy * k * 0.25f) * BULLET_SPEED, true, BulletNormal, 12, 2);
+        }
+        break;
+    case WeaponRocket:
+        spawn_bullet(
+            game, p->x + dx * 4, p->y + dy * 4, dx * SHELL_SPEED, dy * SHELL_SPEED, true,
+            BulletShell, 40, 6);
+        break;
+    default:
+        return;
+    }
+    spawn_particle(game, ParticleFlash, p->x + dx * 5, p->y + dy * 5, 0, 0, 2);
     // Gunshots are heard around the corner, not just seen.
     alarm(game, p->x, p->y, 80, false);
-    if(--p->ammo == 0) p->has_weapon = false;
+    p->fire_cooldown = WEAPON_COOLDOWN[p->weapon];
+    if(--p->ammo[p->weapon] == 0) cycle_weapon(game, false);
 }
 
 static void pickup_items(GTFGame* game) {
@@ -888,9 +975,10 @@ static void pickup_items(GTFGame* game) {
         float wx = gtf_weapon_spots[i].tx * TILE_SIZE + TILE_SIZE / 2;
         float wy = gtf_weapon_spots[i].ty * TILE_SIZE + TILE_SIZE / 2;
         if(gtf_dist_sq(p->x, p->y, wx, wy) < 6 * 6) {
-            p->has_weapon = true;
-            p->ammo += 20;
-            if(p->ammo > 99) p->ammo = 99;
+            int ammo = p->ammo[WeaponPistol] + 20;
+            p->ammo[WeaponPistol] = (uint8_t)(ammo > 99 ? 99 : ammo);
+            if(p->weapon == WeaponNone) p->weapon = WeaponPistol;
+            gtf_show_message(game, "Pistol +20");
             game->weapon_timer[i] = WEAPON_RESPAWN_TICKS;
         }
     }
@@ -992,7 +1080,7 @@ static void update_player(GTFGame* game) {
             if(!npc->active) continue;
             if(check_collision(car->x - 3, car->y - 3, 6, 6, npc->x - 2, npc->y - 3, 4, 6)) {
                 game->shake = 3;
-                kill_npc(game, npc, 15);
+                kill_npc(game, npc, 150);
             }
         }
     }
@@ -1017,6 +1105,9 @@ void gtf_game_tick(GTFGame* game) {
 
     update_player(game);
     gtf_map_focus(game->player.x, game->player.y);
+    if(game->player.fire_cooldown > 0) game->player.fire_cooldown--;
+    // The SMG keeps firing while OK is held.
+    if(game->ok_held && game->player.weapon == WeaponSMG && !game->player.in_car) fire_weapon(game);
     update_npcs(game);
     update_car_ai(game);
     update_wanted(game);
@@ -1026,6 +1117,7 @@ void gtf_game_tick(GTFGame* game) {
     update_tank(game);
     update_bullets(game);
     pickup_items(game);
+    if(game->state == GameStatePlaying) gtf_shops_tick(game);
     update_particles(game);
     update_area_name(game);
     update_camera(game);
@@ -1040,6 +1132,7 @@ void gtf_game_tick(GTFGame* game) {
 
 typedef enum {
     MenuResume,
+    MenuMap,
     MenuStory,
     MenuClassic,
     MenuQuit,
@@ -1047,7 +1140,10 @@ typedef enum {
 
 static int menu_items(GTFGame* game, MenuItem* items) {
     int n = 0;
-    if(game->has_game) items[n++] = MenuResume;
+    if(game->has_game) {
+        items[n++] = MenuResume;
+        items[n++] = MenuMap;
+    }
     items[n++] = MenuStory;
     items[n++] = MenuClassic;
     items[n++] = MenuQuit;
@@ -1056,12 +1152,15 @@ static int menu_items(GTFGame* game, MenuItem* items) {
 
 int gtf_menu_options(GTFGame* game, const char** labels) {
     static char story_label[24];
-    MenuItem items[4];
+    MenuItem items[5];
     int n = menu_items(game, items);
     for(int i = 0; i < n; i++) {
         switch(items[i]) {
         case MenuResume:
             labels[i] = "Resume";
+            break;
+        case MenuMap:
+            labels[i] = "City Map";
             break;
         case MenuStory:
             if(game->story.saved > 0) {
@@ -1082,8 +1181,16 @@ int gtf_menu_options(GTFGame* game, const char** labels) {
     return n;
 }
 
+static void clamp_map(GTFGame* game) {
+    int max_x = GTF_OVERVIEW_W - SCREEN_W + 30, max_y = GTF_OVERVIEW_H - (SCREEN_H - 10) + 20;
+    if(game->map_x < -30) game->map_x = -30;
+    if(game->map_x > max_x) game->map_x = max_x;
+    if(game->map_y < -20) game->map_y = -20;
+    if(game->map_y > max_y) game->map_y = max_y;
+}
+
 static void handle_menu(GTFGame* game, InputKey key) {
-    MenuItem items[4];
+    MenuItem items[5];
     int n = menu_items(game, items);
     switch(key) {
     case InputKeyUp:
@@ -1096,7 +1203,15 @@ static void handle_menu(GTFGame* game, InputKey key) {
         switch(items[game->menu_selection]) {
         case MenuResume:
             game->keys_held = 0;
+            game->ok_held = false;
             game->state = GameStatePlaying;
+            break;
+        case MenuMap:
+            game->map_x = (int)game->player.x / (TILE_SIZE * GTF_OVERVIEW_SCALE) - SCREEN_W / 2;
+            game->map_y = (int)game->player.y / (TILE_SIZE * GTF_OVERVIEW_SCALE) - (SCREEN_H - 10) / 2;
+            game->map_filter = 0;
+            clamp_map(game);
+            game->state = GameStateMap;
             break;
         case MenuStory:
             gtf_story_open(game);
@@ -1138,16 +1253,50 @@ static int key_to_dir(InputKey key) {
     }
 }
 
-void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
-    int dir = key_to_dir(input->key);
-
-    if(game->state == GameStatePlaying && dir >= 0) {
+static void handle_play_input(GTFGame* game, InputEvent* input, int dir) {
+    if(dir >= 0) {
         if(input->type == InputTypePress) {
             game->keys_held |= (uint8_t)(1 << dir);
             game->last_key_dir = (Direction)dir;
         } else if(input->type == InputTypeRelease) {
             game->keys_held &= (uint8_t)~(1 << dir);
         }
+        return;
+    }
+    Player* p = &game->player;
+    if(input->key == InputKeyOk) {
+        if(input->type == InputTypeRelease) game->ok_held = false;
+        if(input->type != InputTypePress) return;
+        if(p->in_car) {
+            exit_car(game);
+            return;
+        }
+        int car = nearest_free_car(game);
+        if(car >= 0) {
+            enter_car(game, car);
+        } else {
+            game->ok_held = true;
+            fire_weapon(game);
+        }
+    } else if(input->key == InputKeyBack) {
+        if(input->type == InputTypeLong) {
+            game->ok_held = false;
+            to_menu(game);
+        } else if(input->type == InputTypeShort) {
+            if(p->in_car) {
+                exit_car(game);
+            } else {
+                cycle_weapon(game, true);
+            }
+        }
+    }
+}
+
+void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
+    int dir = key_to_dir(input->key);
+
+    if(game->state == GameStatePlaying) {
+        handle_play_input(game, input, dir);
         return;
     }
 
@@ -1187,35 +1336,49 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
         if(ok) gtf_story_start_mission(game);
         if(back) to_menu(game);
         return;
-    case GameStateStoryEnd:
     case GameStateDead:
     case GameStateBusted:
+        // Classic mode carries on from the nearest hospital or police station.
+        if(ok && game->mode == ModeClassic) {
+            gtf_respawn(game, game->state == GameStateDead ? ShopHospital : ShopPolice);
+            return;
+        }
         if(ok || back) {
             game->has_game = false;
             to_menu(game);
         }
         return;
-    case GameStatePlaying:
-        break;
-    }
-
-    if(!press) return;
-    if(input->key == InputKeyOk) {
-        if(game->player.in_car) {
-            exit_car(game);
-        } else {
-            int car = nearest_free_car(game);
-            if(car >= 0) {
-                enter_car(game, car);
-            } else {
-                try_shoot(game);
-            }
-        }
-    } else if(input->key == InputKeyBack) {
-        if(game->player.in_car) {
-            exit_car(game);
-        } else {
+    case GameStateStoryEnd:
+        if(ok || back) {
+            game->has_game = false;
             to_menu(game);
         }
+        return;
+    case GameStateShop: {
+        const ShopItem* items;
+        int n = gtf_shop_items((ShopType)gtf_shops[game->shop_open].type, &items);
+        if(input->key == InputKeyUp && game->shop_sel > 0) game->shop_sel--;
+        if(input->key == InputKeyDown && game->shop_sel + 1 < n) game->shop_sel++;
+        if(input->key == InputKeyUp || input->key == InputKeyDown) game->shop_note = NULL;
+        if(ok) gtf_shop_buy(game);
+        if(back) {
+            game->keys_held = 0;
+            game->state = GameStatePlaying;
+        }
+        return;
+    }
+    case GameStateMap:
+        if(dir >= 0) {
+            static const int8_t MAP_DX[] = {0, 0, -6, 6};
+            static const int8_t MAP_DY[] = {-6, 6, 0, 0};
+            game->map_x += MAP_DX[dir];
+            game->map_y += MAP_DY[dir];
+            clamp_map(game);
+        }
+        if(ok) game->map_filter = (uint8_t)((game->map_filter + 1) % (SHOP_TYPE_COUNT + 1));
+        if(back) to_menu(game);
+        return;
+    case GameStatePlaying:
+        break;
     }
 }
