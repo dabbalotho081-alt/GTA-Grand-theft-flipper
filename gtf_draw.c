@@ -1,81 +1,114 @@
 #include "gtf.h"
 #include "gtf_map.h"
+#include "gtf_sprites.h"
+
+_Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
+
+#define VIS_W (SCREEN_W / TILE_SIZE + 3)
+#define VIS_H (SCREEN_H / TILE_SIZE + 3)
+
+static TileType vis[VIS_H][VIS_W];
+static int vis_tx0, vis_ty0;
+
+static uint32_t hash2(int x, int y) {
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+
+static TileType tile(int tx, int ty) {
+    int x = tx - vis_tx0, y = ty - vis_ty0;
+    if(x >= 0 && y >= 0 && x < VIS_W && y < VIS_H) return vis[y][x];
+    return gtf_get_tile(tx, ty);
+}
+
+static void draw_sprite(Canvas* canvas, const GTFSprite* s, int cx, int cy) {
+    int x = cx - s->w / 2, y = cy - s->h / 2;
+    canvas_set_bitmap_mode(canvas, true);
+    if(s->shadow) {
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_xbm(canvas, x + 2, y + 2, s->w, s->h, s->shadow);
+    }
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_xbm(canvas, x, y, s->w, s->h, s->mask);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_xbm(canvas, x, y, s->w, s->h, s->ink);
+}
+
+static bool on_screen(int sx, int sy, int margin) {
+    return sx > -margin && sx < SCREEN_W + margin && sy > -margin && sy < SCREEN_H + margin;
+}
 
 static bool is_lane(TileType t) {
     return t == TileRoad || t == TileStreet;
 }
 
-static void draw_edges(Canvas* canvas, int sx, int sy, int tx, int ty, bool (*same)(TileType)) {
-    if(!same(gtf_get_tile(tx, ty - 1))) canvas_draw_line(canvas, sx, sy, sx + 7, sy);
-    if(!same(gtf_get_tile(tx, ty + 1))) canvas_draw_line(canvas, sx, sy + 7, sx + 7, sy + 7);
-    if(!same(gtf_get_tile(tx - 1, ty))) canvas_draw_line(canvas, sx, sy, sx, sy + 7);
-    if(!same(gtf_get_tile(tx + 1, ty))) canvas_draw_line(canvas, sx + 7, sy, sx + 7, sy + 7);
+static bool is_open(TileType t) {
+    // Curbs are drawn toward buildings and water, not toward other open ground.
+    return t != TileBuilding && t != TileWater;
 }
 
-static bool is_building(TileType t) {
-    return t == TileBuilding;
-}
-
-static bool is_not_lane_edge(TileType t) {
-    // Curbs are drawn between lanes and buildings or water, not toward sidewalks.
-    return is_lane(t) || t == TileFoot || t == TilePark || t == TileApron || t == TileRunway;
+static void curbs(Canvas* canvas, int sx, int sy, int tx, int ty, bool (*same)(TileType)) {
+    if(!same(tile(tx, ty - 1))) canvas_draw_line(canvas, sx, sy, sx + 7, sy);
+    if(!same(tile(tx, ty + 1))) canvas_draw_line(canvas, sx, sy + 7, sx + 7, sy + 7);
+    if(!same(tile(tx - 1, ty))) canvas_draw_line(canvas, sx, sy, sx, sy + 7);
+    if(!same(tile(tx + 1, ty))) canvas_draw_line(canvas, sx + 7, sy, sx + 7, sy + 7);
 }
 
 static bool is_runway(TileType t) {
     return t == TileRunway;
 }
 
-static void draw_tile(Canvas* canvas, int sx, int sy, int tx, int ty, TileType type) {
+static void draw_ground(Canvas* canvas, int sx, int sy, int tx, int ty, TileType type, uint32_t tick) {
     canvas_set_color(canvas, ColorBlack);
     switch(type) {
-    case TileRoad:
-        draw_edges(canvas, sx, sy, tx, ty, is_not_lane_edge);
-        // Lane markings run along whichever axis the road continues.
-        if(is_lane(gtf_get_tile(tx - 1, ty)) && is_lane(gtf_get_tile(tx + 1, ty)) && (tx % 2 == 0)) {
-            if(!is_lane(gtf_get_tile(tx, ty - 1)) || !is_lane(gtf_get_tile(tx, ty + 1))) {
-                canvas_draw_line(canvas, sx + 2, sy + 3, sx + 4, sy + 3);
-            }
-        } else if(is_lane(gtf_get_tile(tx, ty - 1)) && is_lane(gtf_get_tile(tx, ty + 1)) && (ty % 2 == 0)) {
-            if(!is_lane(gtf_get_tile(tx - 1, ty)) || !is_lane(gtf_get_tile(tx + 1, ty))) {
-                canvas_draw_line(canvas, sx + 3, sy + 2, sx + 3, sy + 4);
-            }
+    case TileRoad: {
+        curbs(canvas, sx, sy, tx, ty, is_open);
+        bool horiz = is_lane(tile(tx - 1, ty)) && is_lane(tile(tx + 1, ty));
+        bool vert = is_lane(tile(tx, ty - 1)) && is_lane(tile(tx, ty + 1));
+        // The center line sits on the edge shared by the two lanes of a main road.
+        if(horiz && !vert && tx % 2 == 0 && tile(tx, ty + 1) == TileRoad) {
+            canvas_draw_line(canvas, sx + 1, sy + 7, sx + 4, sy + 7);
+        } else if(vert && !horiz && ty % 2 == 0 && tile(tx + 1, ty) == TileRoad) {
+            canvas_draw_line(canvas, sx + 7, sy + 1, sx + 7, sy + 4);
+        } else if(horiz && vert && !is_lane(tile(tx - 1, ty - 1))) {
+            // Zebra crossing at the corner of a junction.
+            for(int i = 1; i < 8; i += 2) canvas_draw_line(canvas, sx + i, sy + 1, sx + i, sy + 3);
         }
         break;
+    }
     case TileStreet:
-        draw_edges(canvas, sx, sy, tx, ty, is_not_lane_edge);
+        curbs(canvas, sx, sy, tx, ty, is_open);
         break;
     case TileFoot:
         canvas_draw_dot(canvas, sx + 1, sy + 1);
-        canvas_draw_dot(canvas, sx + 5, sy + 5);
+        canvas_draw_dot(canvas, sx + 5, sy + 1);
+        canvas_draw_dot(canvas, sx + 3, sy + 5);
+        canvas_draw_dot(canvas, sx + 7, sy + 5);
         break;
-    case TileBuilding:
-        // Hatched roof with a solid outline where the block meets open ground.
-        canvas_draw_line(canvas, sx, sy + 3, sx + 3, sy);
-        canvas_draw_line(canvas, sx, sy + 7, sx + 7, sy);
-        canvas_draw_line(canvas, sx + 4, sy + 7, sx + 7, sy + 4);
-        draw_edges(canvas, sx, sy, tx, ty, is_building);
+    case TilePark: {
+        uint32_t h = hash2(tx, ty);
+        int gx = sx + (int)(h % 5) + 1, gy = sy + (int)((h >> 4) % 5) + 2;
+        canvas_draw_dot(canvas, gx, gy);
+        canvas_draw_dot(canvas, gx + 1, gy - 1);
+        canvas_draw_dot(canvas, gx + 2, gy);
         break;
-    case TilePark:
-        if((tx + ty) % 2 == 0) {
-            canvas_draw_disc(canvas, sx + 3, sy + 3, 2);
-        } else {
-            canvas_draw_dot(canvas, sx + 2, sy + 5);
-            canvas_draw_dot(canvas, sx + 5, sy + 2);
-        }
-        break;
-    case TileWater:
+    }
+    case TileWater: {
         canvas_draw_box(canvas, sx, sy, TILE_SIZE, TILE_SIZE);
         canvas_set_color(canvas, ColorWhite);
-        if((tx + ty) % 2 == 0) {
-            canvas_draw_line(canvas, sx + 1, sy + 3, sx + 3, sy + 3);
-        } else {
-            canvas_draw_line(canvas, sx + 4, sy + 6, sx + 6, sy + 6);
-        }
+        int phase = (int)((tick / 6 + (uint32_t)(tx * 3 + ty * 5)) % 8);
+        int wy = sy + 2 + ((tx + ty) % 2) * 3;
+        int wx = sx + phase - 1;
+        canvas_draw_dot(canvas, wx, wy);
+        canvas_draw_dot(canvas, wx + 1, wy - 1);
+        canvas_draw_dot(canvas, wx + 2, wy);
         canvas_set_color(canvas, ColorBlack);
         break;
+    }
     case TileRunway:
-        draw_edges(canvas, sx, sy, tx, ty, is_runway);
-        if((tx + ty) % 3 == 0) canvas_draw_box(canvas, sx + 3, sy + 3, 2, 2);
+        curbs(canvas, sx, sy, tx, ty, is_runway);
+        if((tx + ty) % 3 == 0) canvas_draw_box(canvas, sx + 3, sy + 3, 3, 2);
         break;
     case TileApron:
         canvas_draw_dot(canvas, sx + 1, sy + 2);
@@ -83,164 +116,272 @@ static void draw_tile(Canvas* canvas, int sx, int sy, int tx, int ty, TileType t
         canvas_draw_dot(canvas, sx + 3, sy + 6);
         canvas_draw_dot(canvas, sx + 7, sy + 6);
         break;
-    }
-}
-
-static void draw_plane(Canvas* canvas, int sx, int sy) {
-    canvas_set_color(canvas, ColorWhite);
-    canvas_draw_box(canvas, sx - 2, sy - 8, 5, 17);
-    canvas_draw_box(canvas, sx - 8, sy - 3, 17, 5);
-    canvas_draw_box(canvas, sx - 4, sy + 4, 9, 4);
-    canvas_set_color(canvas, ColorBlack);
-    canvas_draw_box(canvas, sx - 1, sy - 7, 3, 15);
-    canvas_draw_box(canvas, sx - 7, sy - 2, 15, 3);
-    canvas_draw_box(canvas, sx - 3, sy + 5, 7, 2);
-    canvas_set_color(canvas, ColorWhite);
-    canvas_draw_dot(canvas, sx, sy - 6);
-    canvas_set_color(canvas, ColorBlack);
-}
-
-static void draw_player_on_foot(Canvas* canvas, int sx, int sy, Direction dir) {
-    canvas_set_color(canvas, ColorWhite);
-    canvas_draw_box(canvas, sx - 2, sy - 4, 5, 8);
-    canvas_set_color(canvas, ColorBlack);
-    canvas_draw_box(canvas, sx - 1, sy - 3, 3, 6);
-    canvas_set_color(canvas, ColorWhite);
-    switch(dir) {
-    case DirUp:
-        canvas_draw_dot(canvas, sx, sy - 3);
-        break;
-    case DirDown:
-        canvas_draw_dot(canvas, sx, sy + 2);
-        break;
-    case DirLeft:
-        canvas_draw_dot(canvas, sx - 1, sy - 1);
-        break;
-    case DirRight:
-        canvas_draw_dot(canvas, sx + 1, sy - 1);
+    case TileBuilding:
         break;
     }
 }
 
-static void draw_car(Canvas* canvas, int sx, int sy, Direction dir, bool is_police, bool is_player) {
-    bool vertical = dir == DirUp || dir == DirDown;
-    int hw = vertical ? 2 : 3;
-    int hh = vertical ? 3 : 2;
-
-    canvas_set_color(canvas, ColorWhite);
-    canvas_draw_box(canvas, sx - hw - 1, sy - hh - 1, hw * 2 + 3, hh * 2 + 3);
-    canvas_set_color(canvas, ColorBlack);
-    if(is_player) {
-        canvas_draw_frame(canvas, sx - hw, sy - hh, hw * 2 + 1, hh * 2 + 1);
-        canvas_draw_dot(canvas, sx, sy);
-    } else {
-        canvas_draw_box(canvas, sx - hw, sy - hh, hw * 2 + 1, hh * 2 + 1);
+static void draw_trees(Canvas* canvas, int cam_x, int cam_y) {
+    for(int y = 0; y < VIS_H; y++) {
+        for(int x = 0; x < VIS_W; x++) {
+            if(vis[y][x] != TilePark) continue;
+            int tx = vis_tx0 + x, ty = vis_ty0 + y;
+            uint32_t h = hash2(tx * 7, ty * 13);
+            int sx = tx * TILE_SIZE + 4 - cam_x + (int)(h % 3) - 1;
+            int sy = ty * TILE_SIZE + 4 - cam_y + (int)((h >> 3) % 3) - 1;
+            if(h % 4 == 0) {
+                draw_sprite(canvas, &spr_tree, sx, sy);
+            } else if(h % 4 == 1) {
+                draw_sprite(canvas, &spr_bush, sx, sy);
+            }
+        }
     }
+}
 
-    // Headlights at the front.
-    canvas_set_color(canvas, is_player ? ColorBlack : ColorWhite);
-    int fx = dir == DirLeft ? sx - hw : (dir == DirRight ? sx + hw : sx);
-    int fy = dir == DirUp ? sy - hh : (dir == DirDown ? sy + hh : sy);
-    if(vertical) {
-        canvas_draw_dot(canvas, fx - 1, fy);
-        canvas_draw_dot(canvas, fx + 1, fy);
-    } else {
-        canvas_draw_dot(canvas, fx, fy - 1);
-        canvas_draw_dot(canvas, fx, fy + 1);
+// GTA 2-style buildings: roofs are projected away from the screen center by their height.
+static const int HEIGHTS[] = {0, 3, 5, 7};
+
+static int level_of(int tx, int ty) {
+    return 1 + (int)(hash2(tx >> 2, ty >> 2) % 3);
+}
+
+static int proj_x(int px, int h) {
+    return px + (((px - SCREEN_W / 2) * h) >> 6);
+}
+
+static int proj_y(int py, int h) {
+    return py + (((py - SCREEN_H / 2) * h) >> 6);
+}
+
+static int neighbor_level(int tx, int ty) {
+    return tile(tx, ty) == TileBuilding ? level_of(tx, ty) : 0;
+}
+
+static void draw_building_level(Canvas* canvas, int cam_x, int cam_y, int level) {
+    int h = HEIGHTS[level];
+
+    for(int pass = 0; pass < 2; pass++) {
+        for(int y = 0; y < VIS_H; y++) {
+            for(int x = 0; x < VIS_W; x++) {
+                if(vis[y][x] != TileBuilding) continue;
+                int tx = vis_tx0 + x, ty = vis_ty0 + y;
+                if(level_of(tx, ty) != level) continue;
+
+                int sx = tx * TILE_SIZE - cam_x, sy = ty * TILE_SIZE - cam_y;
+                int rx0 = proj_x(sx, h), ry0 = proj_y(sy, h);
+                int rx1 = proj_x(sx + TILE_SIZE, h), ry1 = proj_y(sy + TILE_SIZE, h);
+                int up = neighbor_level(tx, ty - 1), down = neighbor_level(tx, ty + 1);
+                int left = neighbor_level(tx - 1, ty), right = neighbor_level(tx + 1, ty);
+
+                if(pass == 0) {
+                    if(up >= level && down >= level && left >= level && right >= level) continue;
+                    // Walls: sweep the footprint up to the roof.
+                    int steps = abs(rx0 - sx);
+                    if(abs(ry0 - sy) > steps) steps = abs(ry0 - sy);
+                    if(abs(rx1 - sx - TILE_SIZE) > steps) steps = abs(rx1 - sx - TILE_SIZE);
+                    if(abs(ry1 - sy - TILE_SIZE) > steps) steps = abs(ry1 - sy - TILE_SIZE);
+                    canvas_set_color(canvas, ColorBlack);
+                    for(int k = 0; k <= steps; k++) {
+                        int bx0 = sx + (rx0 - sx) * k / (steps ? steps : 1);
+                        int by0 = sy + (ry0 - sy) * k / (steps ? steps : 1);
+                        int bx1 = sx + TILE_SIZE + (rx1 - sx - TILE_SIZE) * k / (steps ? steps : 1);
+                        int by1 = sy + TILE_SIZE + (ry1 - sy - TILE_SIZE) * k / (steps ? steps : 1);
+                        canvas_draw_box(canvas, bx0, by0, bx1 - bx0, by1 - by0);
+                    }
+                    continue;
+                }
+
+                canvas_set_color(canvas, ColorWhite);
+                canvas_draw_box(canvas, rx0, ry0, rx1 - rx0, ry1 - ry0);
+                canvas_set_color(canvas, ColorBlack);
+                if(up != level) canvas_draw_line(canvas, rx0, ry0, rx1 - 1, ry0);
+                if(down != level) canvas_draw_line(canvas, rx0, ry1 - 1, rx1 - 1, ry1 - 1);
+                if(left != level) canvas_draw_line(canvas, rx0, ry0, rx0, ry1 - 1);
+                if(right != level) canvas_draw_line(canvas, rx1 - 1, ry0, rx1 - 1, ry1 - 1);
+
+                // Hatched roof surface, leaving a clear parapet strip along the edges.
+                int hx0 = rx0 + (left != level ? 3 : 0), hx1 = rx1 - 1 - (right != level ? 3 : 0);
+                int hy0 = ry0 + (up != level ? 3 : 0), hy1 = ry1 - 1 - (down != level ? 3 : 0);
+                int anchor = cam_x + cam_y;
+                int cmin = hx0 + hy0, cmax = hx1 + hy1;
+                for(int c = cmin + (((-(cmin + anchor)) % 4) + 4) % 4; c <= cmax; c += 4) {
+                    int xa = hx0 > c - hy1 ? hx0 : c - hy1;
+                    int xb = hx1 < c - hy0 ? hx1 : c - hy0;
+                    if(xa <= xb) canvas_draw_line(canvas, xa, c - xa, xb, c - xb);
+                }
+
+                uint32_t d = hash2(tx * 31, ty * 17) % 12;
+                int cx = (rx0 + rx1) / 2, cy = (ry0 + ry1) / 2;
+                if(d < 4) {
+                    canvas_set_color(canvas, ColorWhite);
+                    canvas_draw_box(canvas, cx - 3, cy - 3, 6, 6);
+                    canvas_set_color(canvas, ColorBlack);
+                }
+                if(d == 0) {
+                    canvas_draw_box(canvas, cx - 1, cy - 1, 2, 2);
+                } else if(d == 1) {
+                    canvas_draw_frame(canvas, cx - 2, cy - 2, 4, 4);
+                } else if(d == 2) {
+                    canvas_draw_frame(canvas, cx - 2, cy - 1, 4, 3);
+                    canvas_draw_dot(canvas, cx, cy);
+                } else if(d == 3) {
+                    canvas_draw_circle(canvas, cx, cy, 1);
+                }
+            }
+        }
     }
+}
 
-    if(is_police) {
-        canvas_set_color(canvas, ColorWhite);
-        canvas_draw_dot(canvas, sx, sy);
+static void draw_particles(Canvas* canvas, GTFGame* game, int cam_x, int cam_y, bool ground) {
+    for(int i = 0; i < MAX_PARTICLES; i++) {
+        Particle* p = &game->particles[i];
+        if(p->ttl == 0) continue;
+        if((p->type == ParticleSplat) != ground) continue;
+        int sx = (int)p->x - cam_x, sy = (int)p->y - cam_y;
+        if(!on_screen(sx, sy, 8)) continue;
+        switch(p->type) {
+        case ParticleSplat:
+            draw_sprite(canvas, &spr_splat, sx, sy);
+            break;
+        case ParticleFlash:
+            draw_sprite(canvas, &spr_flash, sx, sy);
+            break;
+        case ParticleSpark:
+            canvas_set_color(canvas, ColorBlack);
+            canvas_draw_dot(canvas, sx, sy);
+            canvas_draw_dot(canvas, sx + 1, sy + 1);
+            break;
+        case ParticleSmoke:
+            canvas_set_color(canvas, ColorBlack);
+            canvas_draw_circle(canvas, sx, sy, 1 + (10 - p->ttl) / 4);
+            break;
+        }
     }
-    canvas_set_color(canvas, ColorBlack);
-}
-
-static void draw_npc(Canvas* canvas, int sx, int sy) {
-    canvas_set_color(canvas, ColorBlack);
-    canvas_draw_box(canvas, sx - 1, sy - 2, 3, 4);
-}
-
-static void draw_cop_on_foot(Canvas* canvas, int sx, int sy) {
-    canvas_set_color(canvas, ColorWhite);
-    canvas_draw_box(canvas, sx - 2, sy - 5, 5, 9);
-    canvas_set_color(canvas, ColorBlack);
-    canvas_draw_box(canvas, sx - 1, sy - 2, 3, 5);
-    canvas_draw_line(canvas, sx - 2, sy - 3, sx + 2, sy - 3);
-    canvas_draw_dot(canvas, sx, sy - 4);
-}
-
-static void draw_weapon_pickup(Canvas* canvas, int sx, int sy, uint32_t tick) {
-    if((tick / 8) % 2) return;
-    canvas_set_color(canvas, ColorWhite);
-    canvas_draw_box(canvas, sx - 4, sy - 3, 8, 6);
-    canvas_set_color(canvas, ColorBlack);
-    canvas_draw_frame(canvas, sx - 4, sy - 3, 8, 6);
-    canvas_draw_line(canvas, sx - 2, sy - 1, sx + 2, sy - 1);
-    canvas_draw_dot(canvas, sx - 2, sy);
-    canvas_draw_dot(canvas, sx - 2, sy + 1);
-}
-
-static void draw_bullet(Canvas* canvas, int sx, int sy) {
-    canvas_set_color(canvas, ColorBlack);
-    canvas_draw_box(canvas, sx, sy, 2, 2);
 }
 
 static void draw_hud(Canvas* canvas, GTFGame* game) {
     canvas_set_font(canvas, FontSecondary);
 
+    // Health.
     canvas_set_color(canvas, ColorWhite);
-    canvas_draw_box(canvas, 0, 0, 50, 7);
+    canvas_draw_rbox(canvas, 0, 0, 44, 9, 2);
+    draw_sprite(canvas, &spr_heart, 5, 4);
     canvas_set_color(canvas, ColorBlack);
-    canvas_draw_frame(canvas, 0, 0, 50, 7);
-    if(game->player.health > 0) {
-        canvas_draw_box(canvas, 1, 1, (game->player.health * 48) / 100, 5);
-    }
+    canvas_draw_rframe(canvas, 0, 0, 44, 9, 2);
+    canvas_draw_frame(canvas, 10, 2, 32, 5);
+    if(game->player.health > 0) canvas_draw_box(canvas, 11, 3, (game->player.health * 30) / 100, 3);
 
-    for(int i = 0; i < 5; i++) {
-        int sx = 54 + i * 8;
+    // Wanted stars; they flash while the chase is on.
+    int stars = game->player.wanted_level;
+    if(stars > 0) {
+        int w = stars * 9 + 3;
         canvas_set_color(canvas, ColorWhite);
-        canvas_draw_box(canvas, sx, 0, 7, 7);
+        canvas_draw_rbox(canvas, 46, 0, w, 10, 2);
         canvas_set_color(canvas, ColorBlack);
-        if(i < game->player.wanted_level) {
-            canvas_draw_box(canvas, sx, 0, 7, 7);
-            canvas_set_color(canvas, ColorWhite);
-            canvas_draw_dot(canvas, sx + 3, 1);
-            canvas_draw_dot(canvas, sx + 1, 3);
-            canvas_draw_dot(canvas, sx + 5, 3);
-            canvas_draw_dot(canvas, sx + 3, 5);
-            canvas_set_color(canvas, ColorBlack);
-        } else {
-            canvas_draw_frame(canvas, sx, 0, 7, 7);
+        canvas_draw_rframe(canvas, 46, 0, w, 10, 2);
+        if((game->tick / 5) % 3) {
+            for(int i = 0; i < stars; i++) draw_sprite(canvas, &spr_star, 52 + i * 9, 5);
         }
     }
 
+    char money[12];
+    snprintf(money, sizeof(money), "$%d", game->player.score * 10);
+    int mw = canvas_string_width(canvas, money) + 6;
     canvas_set_color(canvas, ColorWhite);
-    canvas_draw_box(canvas, 94, 0, 34, 9);
+    canvas_draw_rbox(canvas, 128 - mw, 0, mw, 10, 2);
     canvas_set_color(canvas, ColorBlack);
-    canvas_draw_frame(canvas, 94, 0, 34, 9);
-    char score_str[8];
-    snprintf(score_str, sizeof(score_str), "%d", game->player.score);
-    canvas_draw_str_aligned(canvas, 111, 8, AlignCenter, AlignBottom, score_str);
+    canvas_draw_rframe(canvas, 128 - mw, 0, mw, 10, 2);
+    canvas_draw_str(canvas, 131 - mw, 8, money);
 
     if(game->player.has_weapon) {
+        char ammo[8];
+        snprintf(ammo, sizeof(ammo), "%d", game->player.ammo);
         canvas_set_color(canvas, ColorWhite);
-        canvas_draw_box(canvas, 0, 54, 26, 10);
+        canvas_draw_rbox(canvas, 0, 54, 27, 10, 2);
         canvas_set_color(canvas, ColorBlack);
-        canvas_draw_frame(canvas, 0, 54, 26, 10);
-        char ammo_str[8];
-        snprintf(ammo_str, sizeof(ammo_str), "G:%d", game->player.ammo);
-        canvas_draw_str(canvas, 2, 62, ammo_str);
+        canvas_draw_rframe(canvas, 0, 54, 27, 10, 2);
+        draw_sprite(canvas, &spr_gun, 7, 58);
+        canvas_draw_str(canvas, 14, 62, ammo);
     }
 
     if(game->area_name) {
-        int w = canvas_string_width(canvas, game->area_name) + 6;
-        int x = 128 - w;
-        canvas_set_color(canvas, ColorWhite);
-        canvas_draw_box(canvas, x, 54, w, 10);
+        int w = canvas_string_width(canvas, game->area_name) + 8;
         canvas_set_color(canvas, ColorBlack);
-        canvas_draw_frame(canvas, x, 54, w, 10);
-        canvas_draw_str(canvas, x + 3, 62, game->area_name);
+        canvas_draw_rbox(canvas, 128 - w, 53, w, 11, 2);
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_str(canvas, 132 - w, 62, game->area_name);
+        canvas_set_color(canvas, ColorBlack);
+    }
+}
+
+static void draw_window_grid(Canvas* canvas, int x, int y, int w, int h) {
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, x, y, w, h);
+    canvas_set_color(canvas, ColorWhite);
+    for(int wy = y + 2; wy < y + h - 1; wy += 3) {
+        for(int wx = x + 1; wx < x + w - 1; wx += 2) {
+            if(hash2(wx, wy) % 3) canvas_draw_dot(canvas, wx, wy);
+        }
+    }
+    canvas_set_color(canvas, ColorBlack);
+}
+
+static void draw_skyline(Canvas* canvas, int ground) {
+    // Blocks between the gate and the tower, and right of the tower.
+    static const int8_t blocks[][3] = {
+        {44, 18, 8}, {52, 26, 7}, {59, 14, 9}, {68, 22, 6}, {74, 30, 9}, {83, 16, 7},
+        {90, 24, 8}, {98, 19, 9}, {123, 15, 5},
+    };
+    for(size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
+        draw_window_grid(canvas, blocks[i][0], ground - blocks[i][1], blocks[i][2], blocks[i][1]);
+    }
+
+    // Brandenburger Tor.
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, 4, ground - 22, 36, 5);
+    canvas_draw_line(canvas, 3, ground - 23, 40, ground - 23);
+    for(int c = 0; c < 6; c++) canvas_draw_box(canvas, 5 + c * 6, ground - 17, 3, 17);
+    canvas_draw_box(canvas, 18, ground - 27, 8, 4);
+    canvas_draw_line(canvas, 17, ground - 29, 20, ground - 29);
+    canvas_draw_line(canvas, 24, ground - 29, 27, ground - 29);
+    canvas_draw_dot(canvas, 22, ground - 30);
+
+    // Fernsehturm.
+    int tx = 115;
+    canvas_draw_box(canvas, tx - 2, ground - 10, 5, 10);
+    canvas_draw_box(canvas, tx - 1, ground - 32, 3, 22);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_disc(canvas, tx, ground - 36, 7);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_disc(canvas, tx, ground - 36, 6);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_line(canvas, tx - 5, ground - 36, tx + 5, ground - 36);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, tx - 1, ground - 46, 3, 4);
+    canvas_draw_line(canvas, tx, ground - 54, tx, ground - 46);
+
+    canvas_draw_line(canvas, 0, ground, SCREEN_W - 1, ground);
+}
+
+static void draw_title(Canvas* canvas, GTFGame* game) {
+    canvas_set_color(canvas, ColorBlack);
+    draw_skyline(canvas, 52);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_rbox(canvas, 2, 1, 102, 22, 3);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_rframe(canvas, 2, 1, 102, 22, 3);
+    canvas_draw_str_aligned(canvas, 53, 3, AlignCenter, AlignTop, "GRAND THEFT");
+    canvas_draw_str_aligned(canvas, 53, 12, AlignCenter, AlignTop, "FLIPPER: BERLIN");
+
+    canvas_draw_box(canvas, 0, 53, SCREEN_W, 11);
+    int car_x = (int)((game->tick * 2) % 160) - 16;
+    draw_sprite(canvas, &spr_cars[0][DirRight], car_x, 58);
+    if((game->tick / 8) % 2) {
+        canvas_set_font(canvas, FontSecondary);
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_str_aligned(canvas, 64, 62, AlignCenter, AlignBottom, "Press OK");
+        canvas_set_color(canvas, ColorBlack);
     }
 }
 
@@ -249,31 +390,55 @@ static void draw_menu(Canvas* canvas, GTFGame* game) {
     canvas_set_font(canvas, FontPrimary);
     canvas_draw_str_aligned(canvas, 64, 1, AlignCenter, AlignTop, "GRAND THEFT FLIPPER");
     canvas_set_font(canvas, FontSecondary);
-    canvas_draw_str_aligned(canvas, 64, 12, AlignCenter, AlignTop, "GTF: Berlin");
 
     const char* labels[3];
     int n = gtf_menu_options(game, labels);
     for(int i = 0; i < n; i++) {
-        int y = 23 + i * 10;
+        int y = 13 + i * 11;
         if(i == game->menu_selection) {
-            canvas_draw_box(canvas, 30, y, 68, 10);
+            canvas_draw_rbox(canvas, 28, y, 72, 11, 3);
             canvas_set_color(canvas, ColorWhite);
+        } else {
+            canvas_draw_rframe(canvas, 28, y, 72, 11, 3);
         }
-        canvas_draw_str_aligned(canvas, 64, y + 1, AlignCenter, AlignTop, labels[i]);
+        canvas_draw_str_aligned(canvas, 64, y + 2, AlignCenter, AlignTop, labels[i]);
         canvas_set_color(canvas, ColorBlack);
     }
     canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, "Map (c) OpenStreetMap");
 }
 
+static void draw_end(Canvas* canvas, GTFGame* game) {
+    canvas_set_color(canvas, ColorBlack);
+    draw_skyline(canvas, 64);
+    canvas_draw_box(canvas, 0, 14, SCREEN_W, 18);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str_aligned(
+        canvas, 64, 23, AlignCenter, AlignCenter, game->state == GameStateDead ? "W A S T E D" : "B U S T E D");
+    canvas_set_font(canvas, FontSecondary);
+    char score_str[32];
+    snprintf(score_str, sizeof(score_str), "$%d  -  OK to continue", game->player.score * 10);
+    canvas_draw_rbox(canvas, 6, 36, 116, 11, 2);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_rframe(canvas, 6, 36, 116, 11, 2);
+    canvas_draw_str_aligned(canvas, 64, 38, AlignCenter, AlignTop, score_str);
+}
+
 void gtf_game_draw(GTFGame* game, Canvas* canvas) {
     canvas_clear(canvas);
 
-    if(game->state == GameStateMenu) {
+    switch(game->state) {
+    case GameStateTitle:
+        draw_title(canvas, game);
+        return;
+    case GameStateMenu:
         draw_menu(canvas, game);
         return;
-    }
-
-    if(game->state == GameStateNoMap) {
+    case GameStateDead:
+    case GameStateBusted:
+        draw_end(canvas, game);
+        return;
+    case GameStateNoMap:
         canvas_set_color(canvas, ColorBlack);
         canvas_set_font(canvas, FontPrimary);
         canvas_draw_str_aligned(canvas, 64, 16, AlignCenter, AlignCenter, "Map file missing");
@@ -282,93 +447,96 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         canvas_draw_str_aligned(canvas, 64, 42, AlignCenter, AlignCenter, "unpack berlin.gtfmap");
         canvas_draw_str_aligned(canvas, 64, 56, AlignCenter, AlignCenter, "Back to exit");
         return;
-    }
-
-    if(game->state == GameStateDead || game->state == GameStateBusted) {
-        canvas_set_color(canvas, ColorBlack);
-        canvas_set_font(canvas, FontPrimary);
-        canvas_draw_str_aligned(
-            canvas, 64, 20, AlignCenter, AlignCenter,
-            game->state == GameStateDead ? "WASTED!" : "BUSTED!");
-        canvas_set_font(canvas, FontSecondary);
-        char score_str[32];
-        snprintf(score_str, sizeof(score_str), "Score: %d", game->player.score);
-        canvas_draw_str_aligned(canvas, 64, 36, AlignCenter, AlignCenter, score_str);
-        canvas_draw_str_aligned(canvas, 64, 50, AlignCenter, AlignCenter, "OK to continue");
-        return;
+    case GameStatePlaying:
+        break;
     }
 
     int cam_x = game->camera_x;
     int cam_y = game->camera_y;
 
-    for(int ty = cam_y / TILE_SIZE; ty <= (cam_y + SCREEN_H) / TILE_SIZE; ty++) {
-        for(int tx = cam_x / TILE_SIZE; tx <= (cam_x + SCREEN_W) / TILE_SIZE; tx++) {
-            draw_tile(canvas, tx * TILE_SIZE - cam_x, ty * TILE_SIZE - cam_y, tx, ty, gtf_get_tile(tx, ty));
+    vis_tx0 = cam_x / TILE_SIZE - 1;
+    vis_ty0 = cam_y / TILE_SIZE - 1;
+    for(int y = 0; y < VIS_H; y++) {
+        for(int x = 0; x < VIS_W; x++) {
+            vis[y][x] = gtf_get_tile(vis_tx0 + x, vis_ty0 + y);
         }
     }
 
-    for(int i = 0; i < GTF_PLANE_COUNT; i++) {
-        int sx = gtf_plane_spots[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;
-        int sy = gtf_plane_spots[i].ty * TILE_SIZE + TILE_SIZE / 2 - cam_y;
-        if(sx > -10 && sx < SCREEN_W + 10 && sy > -10 && sy < SCREEN_H + 10) {
-            draw_plane(canvas, sx, sy);
+    for(int y = 0; y < VIS_H; y++) {
+        for(int x = 0; x < VIS_W; x++) {
+            int tx = vis_tx0 + x, ty = vis_ty0 + y;
+            draw_ground(canvas, tx * TILE_SIZE - cam_x, ty * TILE_SIZE - cam_y, tx, ty, vis[y][x], game->tick);
         }
     }
+
+    draw_particles(canvas, game, cam_x, cam_y, true);
 
     for(int i = 0; i < GTF_WEAPON_COUNT; i++) {
         if(game->weapon_timer[i] > 0) continue;
         int sx = gtf_weapon_spots[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;
         int sy = gtf_weapon_spots[i].ty * TILE_SIZE + TILE_SIZE / 2 - cam_y;
-        if(sx > -5 && sx < SCREEN_W + 5 && sy > -5 && sy < SCREEN_H + 5) {
-            draw_weapon_pickup(canvas, sx, sy, game->tick);
-        }
+        if(!on_screen(sx, sy, 8)) continue;
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_rbox(canvas, sx - 7, sy - 5, 15, 9, 2);
+        canvas_set_color(canvas, ColorBlack);
+        if((game->tick / 6) % 2) canvas_draw_rframe(canvas, sx - 7, sy - 5, 15, 9, 2);
+        draw_sprite(canvas, &spr_gun, sx, sy - 1);
     }
 
+    for(int i = 0; i < GTF_PLANE_COUNT; i++) {
+        int sx = gtf_plane_spots[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;
+        int sy = gtf_plane_spots[i].ty * TILE_SIZE + TILE_SIZE / 2 - cam_y;
+        if(on_screen(sx, sy, 14)) draw_sprite(canvas, &spr_plane, sx, sy);
+    }
+
+    draw_trees(canvas, cam_x, cam_y);
+    for(int level = 1; level <= 3; level++) draw_building_level(canvas, cam_x, cam_y, level);
+
     for(int i = 0; i < MAX_NPCS; i++) {
-        if(!game->npcs[i].active) continue;
-        int sx = (int)game->npcs[i].x - cam_x;
-        int sy = (int)game->npcs[i].y - cam_y;
-        if(sx > -5 && sx < SCREEN_W + 5 && sy > -5 && sy < SCREEN_H + 5) {
-            draw_npc(canvas, sx, sy);
-        }
+        NPC* npc = &game->npcs[i];
+        if(!npc->active) continue;
+        int sx = (int)npc->x - cam_x, sy = (int)npc->y - cam_y;
+        if(on_screen(sx, sy, 6)) draw_sprite(canvas, &spr_ped[(game->tick / 6 + i) % 2][npc->dir], sx, sy);
     }
 
     for(int i = 0; i < MAX_CARS; i++) {
-        if(!game->cars[i].active) continue;
-        int sx = (int)game->cars[i].x - cam_x;
-        int sy = (int)game->cars[i].y - cam_y;
-        if(sx > -10 && sx < SCREEN_W + 10 && sy > -10 && sy < SCREEN_H + 10) {
-            bool mine = game->player.in_car && game->player.car_index == i;
-            draw_car(canvas, sx, sy, game->cars[i].dir, false, mine);
-        }
+        Car* car = &game->cars[i];
+        if(!car->active) continue;
+        int sx = (int)car->x - cam_x, sy = (int)car->y - cam_y;
+        if(on_screen(sx, sy, 10)) draw_sprite(canvas, &spr_cars[car->type][car->dir], sx, sy);
     }
 
     for(int i = 0; i < MAX_COPS; i++) {
-        if(!game->cops[i].active) continue;
-        int sx = (int)game->cops[i].x - cam_x;
-        int sy = (int)game->cops[i].y - cam_y;
-        if(sx > -10 && sx < SCREEN_W + 10 && sy > -10 && sy < SCREEN_H + 10) {
-            if(game->cops[i].in_car) {
-                draw_car(canvas, sx, sy, game->cops[i].dir, true, false);
-            } else {
-                draw_cop_on_foot(canvas, sx, sy);
-            }
+        Cop* cop = &game->cops[i];
+        if(!cop->active) continue;
+        int sx = (int)cop->x - cam_x, sy = (int)cop->y - cam_y;
+        if(!on_screen(sx, sy, 10)) continue;
+        if(cop->in_car) {
+            draw_sprite(canvas, &spr_police[(game->tick / 3) % 2][cop->dir], sx, sy);
+        } else {
+            draw_sprite(canvas, &spr_cop[(game->tick / 6 + i) % 2][cop->dir], sx, sy);
         }
     }
 
     for(int i = 0; i < MAX_BULLETS; i++) {
-        if(!game->bullets[i].active) continue;
-        int sx = (int)game->bullets[i].x - cam_x;
-        int sy = (int)game->bullets[i].y - cam_y;
-        if(sx >= 0 && sx < SCREEN_W && sy >= 0 && sy < SCREEN_H) {
-            draw_bullet(canvas, sx, sy);
-        }
+        Bullet* b = &game->bullets[i];
+        if(!b->active) continue;
+        int sx = (int)b->x - cam_x, sy = (int)b->y - cam_y;
+        if(!on_screen(sx, sy, 2)) continue;
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_box(canvas, sx - 1, sy - 1, 4, 4);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_box(canvas, sx, sy, 2, 2);
     }
 
     if(!game->player.in_car) {
-        draw_player_on_foot(
-            canvas, (int)game->player.x - cam_x, (int)game->player.y - cam_y, game->player.dir);
+        bool moving = game->keys_held != 0;
+        int frame = moving ? (game->player.anim / 4) % 2 : 0;
+        draw_sprite(
+            canvas, &spr_player[frame][game->player.dir], (int)game->player.x - cam_x,
+            (int)game->player.y - cam_y);
     }
 
+    draw_particles(canvas, game, cam_x, cam_y, false);
     draw_hud(canvas, game);
 }

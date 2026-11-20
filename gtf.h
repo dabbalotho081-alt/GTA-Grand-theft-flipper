@@ -24,6 +24,8 @@
 #define MAX_COPS 4
 #define MAX_CARS 8
 #define MAX_BULLETS 8
+#define MAX_PARTICLES 20
+#define GTF_CAR_TYPES 4
 
 #define PLAYER_WALK_SPEED 1.0f
 #define CAR_MAX_SPEED 3.0f
@@ -40,6 +42,7 @@
 #define DESPAWN_DISTANCE 200
 
 typedef enum {
+    GameStateTitle,
     GameStateMenu,
     GameStatePlaying,
     GameStateDead,
@@ -78,6 +81,7 @@ typedef struct {
     int score;
     bool has_weapon;
     int ammo;
+    uint16_t anim;
 } Player;
 
 typedef struct {
@@ -86,7 +90,22 @@ typedef struct {
     bool active;
     bool occupied;
     float speed;
+    uint8_t type;
 } Car;
+
+typedef enum {
+    ParticleFlash,
+    ParticleSpark,
+    ParticleSplat,
+    ParticleSmoke,
+} ParticleType;
+
+typedef struct {
+    float x, y;
+    float vx, vy;
+    ParticleType type;
+    uint8_t ttl;
+} Particle;
 
 typedef struct {
     float x, y;
@@ -117,9 +136,12 @@ typedef struct {
     NPC npcs[MAX_NPCS];
     Cop cops[MAX_COPS];
     Bullet bullets[MAX_BULLETS];
+    Particle particles[MAX_PARTICLES];
     int weapon_timer[GTF_WEAPON_COUNT];
     const char* area_name;
+    float cam_fx, cam_fy;
     int camera_x, camera_y;
+    uint8_t shake;
     uint32_t tick;
     uint8_t keys_held;
     Direction last_key_dir;

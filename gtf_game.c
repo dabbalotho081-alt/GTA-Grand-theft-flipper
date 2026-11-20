@@ -28,6 +28,43 @@ static bool is_ped_area(TileType t) {
     return t == TileFoot || t == TilePark;
 }
 
+static void spawn_particle(GTFGame* game, ParticleType type, float x, float y, float vx, float vy, uint8_t ttl) {
+    Particle* slot = &game->particles[0];
+    for(int i = 0; i < MAX_PARTICLES; i++) {
+        Particle* p = &game->particles[i];
+        if(p->ttl == 0) {
+            slot = p;
+            break;
+        }
+        // Reuse the shortest-lived particle when all slots are busy.
+        if(p->ttl < slot->ttl) slot = p;
+    }
+    slot->type = type;
+    slot->x = x;
+    slot->y = y;
+    slot->vx = vx;
+    slot->vy = vy;
+    slot->ttl = ttl;
+}
+
+static void spawn_sparks(GTFGame* game, float x, float y) {
+    for(int i = 0; i < 4; i++) {
+        spawn_particle(
+            game, ParticleSpark, x, y, (float)rand_range(-10, 10) / 10.0f,
+            (float)rand_range(-10, 10) / 10.0f, (uint8_t)rand_range(4, 8));
+    }
+}
+
+static void update_particles(GTFGame* game) {
+    for(int i = 0; i < MAX_PARTICLES; i++) {
+        Particle* p = &game->particles[i];
+        if(p->ttl == 0) continue;
+        p->ttl--;
+        p->x += p->vx;
+        p->y += p->vy;
+    }
+}
+
 static void bump_wanted(GTFGame* game, int amount) {
     game->player.wanted_level += amount;
     if(game->player.wanted_level > 5) game->player.wanted_level = 5;
@@ -102,6 +139,7 @@ static void place_car(GTFGame* game, Car* car, bool offscreen) {
     car->occupied = false;
     car->speed = (float)rand_range(1, 2);
     car->dir = (Direction)rand_range(0, 3);
+    car->type = (uint8_t)rand_range(0, GTF_CAR_TYPES - 1);
 }
 
 static void place_npc(GTFGame* game, NPC* npc, bool offscreen) {
@@ -126,7 +164,7 @@ void gtf_game_init(GTFGame* game) {
     memset(game, 0, sizeof(GTFGame));
     game->mutex = mutex;
     game->running = true;
-    game->state = GameStateMenu;
+    game->state = GameStateTitle;
 }
 
 static void new_game(GTFGame* game) {
@@ -135,7 +173,9 @@ static void new_game(GTFGame* game) {
     memset(game->npcs, 0, sizeof(game->npcs));
     memset(game->cops, 0, sizeof(game->cops));
     memset(game->bullets, 0, sizeof(game->bullets));
+    memset(game->particles, 0, sizeof(game->particles));
     memset(game->weapon_timer, 0, sizeof(game->weapon_timer));
+    game->shake = 0;
 
     rand_seed = furi_get_tick() ^ 0xDEADBEEF;
 
@@ -153,28 +193,38 @@ static void new_game(GTFGame* game) {
     game->tick = 0;
     game->keys_held = 0;
     game->area_name = NULL;
-    game->camera_x = (int)p->x - SCREEN_W / 2;
-    game->camera_y = (int)p->y - SCREEN_H / 2;
+    game->cam_fx = p->x - SCREEN_W / 2;
+    game->cam_fy = p->y - SCREEN_H / 2;
+    game->camera_x = (int)game->cam_fx;
+    game->camera_y = (int)game->cam_fy;
     game->has_game = true;
     game->state = GameStatePlaying;
 }
 
 static void update_camera(GTFGame* game) {
-    int target_x = (int)game->player.x - SCREEN_W / 2;
-    int target_y = (int)game->player.y - SCREEN_H / 2;
+    float target_x = game->player.x - SCREEN_W / 2;
+    float target_y = game->player.y - SCREEN_H / 2;
     if(game->player.in_car) {
         // Look ahead in the driving direction.
-        target_x += DIR_DX[game->player.dir] * (int)(game->player.car_speed * 8);
-        target_y += DIR_DY[game->player.dir] * (int)(game->player.car_speed * 4);
+        target_x += DIR_DX[game->player.dir] * game->player.car_speed * 8;
+        target_y += DIR_DY[game->player.dir] * game->player.car_speed * 4;
     }
 
-    game->camera_x += (target_x - game->camera_x) / 3;
-    game->camera_y += (target_y - game->camera_y) / 3;
+    game->cam_fx += (target_x - game->cam_fx) * 0.25f;
+    game->cam_fy += (target_y - game->cam_fy) * 0.25f;
 
-    if(game->camera_x < 0) game->camera_x = 0;
-    if(game->camera_y < 0) game->camera_y = 0;
-    if(game->camera_x > MAP_W - SCREEN_W) game->camera_x = MAP_W - SCREEN_W;
-    if(game->camera_y > MAP_H - SCREEN_H) game->camera_y = MAP_H - SCREEN_H;
+    if(game->cam_fx < 0) game->cam_fx = 0;
+    if(game->cam_fy < 0) game->cam_fy = 0;
+    if(game->cam_fx > MAP_W - SCREEN_W) game->cam_fx = MAP_W - SCREEN_W;
+    if(game->cam_fy > MAP_H - SCREEN_H) game->cam_fy = MAP_H - SCREEN_H;
+
+    game->camera_x = (int)(game->cam_fx + 0.5f);
+    game->camera_y = (int)(game->cam_fy + 0.5f);
+    if(game->shake > 0) {
+        game->shake--;
+        game->camera_x += rand_range(-1, 1);
+        game->camera_y += rand_range(-1, 1);
+    }
 }
 
 static bool check_collision(float x1, float y1, float w1, float h1, float x2, float y2, float w2, float h2) {
@@ -366,6 +416,7 @@ static void update_bullets(GTFGame* game) {
         TileType t = gtf_tile_at(b->x, b->y);
         if(t == TileBuilding || t == TileWater ||
            dist_sq(b->x, b->y, game->player.x, game->player.y) > 120 * 120) {
+            if(t == TileBuilding) spawn_sparks(game, b->x, b->y);
             b->active = false;
             continue;
         }
@@ -375,6 +426,7 @@ static void update_bullets(GTFGame* game) {
                 NPC* npc = &game->npcs[n];
                 if(!npc->active) continue;
                 if(check_collision(b->x - 1, b->y - 1, 2, 2, npc->x - 2, npc->y - 3, 4, 6)) {
+                    spawn_particle(game, ParticleSplat, npc->x, npc->y, 0, 0, 150);
                     npc->active = false;
                     b->active = false;
                     game->player.score += 10;
@@ -385,6 +437,11 @@ static void update_bullets(GTFGame* game) {
                 Cop* cop = &game->cops[c];
                 if(!cop->active) continue;
                 if(check_collision(b->x - 1, b->y - 1, 2, 2, cop->x - 3, cop->y - 3, 6, 6)) {
+                    if(cop->in_car) {
+                        spawn_sparks(game, cop->x, cop->y);
+                    } else {
+                        spawn_particle(game, ParticleSplat, cop->x, cop->y, 0, 0, 150);
+                    }
                     cop->active = false;
                     b->active = false;
                     game->player.score += 50;
@@ -394,6 +451,8 @@ static void update_bullets(GTFGame* game) {
         } else if(!game->player.in_car) {
             if(check_collision(b->x - 1, b->y - 1, 2, 2, game->player.x - 2, game->player.y - 3, 4, 6)) {
                 game->player.health -= 20;
+                game->shake = 6;
+                spawn_sparks(game, b->x, b->y);
                 b->active = false;
                 if(game->player.health <= 0) {
                     game->state = GameStateDead;
@@ -471,6 +530,9 @@ static void try_shoot(GTFGame* game) {
         b->y = game->player.y;
         b->dir = game->player.dir;
         b->from_player = true;
+        spawn_particle(
+            game, ParticleFlash, game->player.x + DIR_DX[b->dir] * 5,
+            game->player.y + DIR_DY[b->dir] * 5, 0, 0, 2);
         if(--game->player.ammo == 0) game->player.has_weapon = false;
         break;
     }
@@ -541,6 +603,7 @@ static void update_player(GTFGame* game) {
         if(key >= 0) {
             p->dir = (Direction)key;
             try_move(&p->x, &p->y, p->dir, PLAYER_WALK_SPEED, walkable);
+            p->anim++;
         }
         return;
     }
@@ -551,6 +614,11 @@ static void update_player(GTFGame* game) {
     } else if((Direction)key == p->dir) {
         p->car_speed += CAR_ACCEL;
     } else if((Direction)key == opposite(p->dir)) {
+        if(p->car_speed > 1.5f && game->tick % 2 == 0) {
+            spawn_particle(
+                game, ParticleSmoke, car->x - DIR_DX[p->dir] * 6, car->y - DIR_DY[p->dir] * 6,
+                (float)rand_range(-3, 3) / 10.0f, (float)rand_range(-3, 3) / 10.0f, 10);
+        }
         p->car_speed -= CAR_BRAKE;
         if(p->car_speed <= 0) {
             p->dir = (Direction)key;
@@ -567,7 +635,13 @@ static void update_player(GTFGame* game) {
     if(p->car_speed > 0) {
         float before_x = car->x, before_y = car->y;
         try_move(&car->x, &car->y, car->dir, p->car_speed, driveable);
-        if(car->x == before_x && car->y == before_y) p->car_speed = 0;
+        if(car->x == before_x && car->y == before_y) {
+            if(p->car_speed >= 2.0f) {
+                game->shake = 5;
+                spawn_sparks(game, car->x + DIR_DX[car->dir] * 6, car->y + DIR_DY[car->dir] * 6);
+            }
+            p->car_speed = 0;
+        }
     }
     p->x = car->x;
     p->y = car->y;
@@ -577,6 +651,8 @@ static void update_player(GTFGame* game) {
             NPC* npc = &game->npcs[n];
             if(!npc->active) continue;
             if(check_collision(car->x - 3, car->y - 3, 6, 6, npc->x - 2, npc->y - 3, 4, 6)) {
+                spawn_particle(game, ParticleSplat, npc->x, npc->y, 0, 0, 150);
+                game->shake = 3;
                 npc->active = false;
                 p->score += 15;
                 bump_wanted(game, 1);
@@ -586,8 +662,8 @@ static void update_player(GTFGame* game) {
 }
 
 void gtf_game_tick(GTFGame* game) {
-    if(game->state != GameStatePlaying) return;
     game->tick++;
+    if(game->state != GameStatePlaying) return;
 
     update_player(game);
     gtf_map_focus(game->player.x, game->player.y);
@@ -598,6 +674,7 @@ void gtf_game_tick(GTFGame* game) {
     update_cops(game);
     update_bullets(game);
     pickup_items(game);
+    update_particles(game);
     update_area_name(game);
     update_camera(game);
 }
@@ -665,6 +742,17 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
 
     if(game->state == GameStateNoMap) {
         if(input->key == InputKeyBack || input->key == InputKeyOk) game->running = false;
+        return;
+    }
+
+    if(game->state == GameStateTitle) {
+        if(input->type != InputTypePress) return;
+        if(input->key == InputKeyBack) {
+            game->running = false;
+        } else if(input->key == InputKeyOk) {
+            game->menu_selection = 0;
+            game->state = GameStateMenu;
+        }
         return;
     }
 

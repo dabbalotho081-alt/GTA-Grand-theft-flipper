@@ -55,6 +55,21 @@ Terminal 1.
 - Stand in a park to heal
 - Wanted level goes down over time if you stay out of trouble
 
+## Graphics
+
+The Flipper's screen is 128 x 64 pixels in black and white, so the game gets its detail from:
+
+- **3D buildings** in the GTA 2 style. Roofs lean away from the screen center as you move, with walls
+  underneath. Blocks have three heights, and roofs have hatching, parapets, vents, and skylights.
+- **Sprites** with outlines and drop shadows: four car types, police cars with flashing light bars,
+  airliners, and walking animations for the player, pedestrians, and cops
+- **Effects**: rippling water, trees and bushes, zebra crossings, muzzle flashes, sparks, tire smoke
+  when braking hard, and screen shake on crashes and hits
+- **HUD** with a heart and health bar, wanted stars, money, ammo, and the area name
+- **Title screen** with a Berlin skyline, including the Brandenburger Tor and the Fernsehturm
+
+Sprites are written as ASCII art in `tools/gen_sprites.py`, which generates `gtf_sprites.h`.
+
 ![Screenshots](docs/screenshots.png)
 
 ## Building
@@ -105,8 +120,10 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── gtf_draw.c             # Rendering (map, sprites, HUD)
 ├── gtf_map.c/.h           # Streams map chunks from the SD card
 ├── gtf_map_data.c/.h      # Generated landmarks, districts, pickups, planes
+├── gtf_sprites.h          # Generated sprite bitmaps
 ├── files/berlin.gtfmap    # Generated map, installed with the app
 ├── tools/gen_berlin_map.py
+├── tools/gen_sprites.py
 └── images/gtf_10px.png    # App icon
 ```
 
