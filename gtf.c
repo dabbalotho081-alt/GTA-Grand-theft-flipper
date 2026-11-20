@@ -4,6 +4,7 @@
 #include "gtf_music.h"
 #include "gtf_property.h"
 #include "gtf_extras.h"
+#include "gtf_loading.h"
 
 #define GTF_TICK_MS 50
 #define GTF_MUSIC_MS 10
@@ -65,6 +66,7 @@ int32_t gtf_app(void* p) {
         if(ticked) view_port_update(view_port);
     }
 
+    if(game->state == GameStateLoading) gtf_loading_end(game);
     gtf_music_stop();
     if(game->state != GameStateNoMap) gtf_extras_save(game);
     gtf_extras_close();

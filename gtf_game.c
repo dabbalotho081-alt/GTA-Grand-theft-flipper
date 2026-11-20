@@ -6,6 +6,7 @@
 #include "gtf_property.h"
 #include "gtf_jobs.h"
 #include "gtf_extras.h"
+#include "gtf_loading.h"
 
 static uint32_t rand_seed = 42;
 
@@ -360,12 +361,6 @@ void gtf_game_init(GTFGame* game) {
     game->state = GameStateLoading;
     game->tip = (uint8_t)(furi_get_tick() % 251);
     game->weather_timer = 60 * TICKS_PER_SECOND;
-}
-
-void gtf_loading_begin(GTFGame* game) {
-    if(game->settings.music) gtf_music_start();
-    game->loading_start = furi_get_tick();
-    game->loading_ms = gtf_music_playing() ? gtf_music_length_ms() : LOADING_SILENT_MS;
 }
 
 void gtf_reset_world(GTFGame* game, float x, float y) {
@@ -1473,15 +1468,7 @@ void gtf_game_tick(GTFGame* game) {
     game->tick++;
 
     if(game->state == GameStateLoading) {
-        // Warm up the chunks around the start while the loading screen runs.
-        if(++game->loading_ticks == 2) {
-            gtf_map_focus(GTF_START_TX * TILE_SIZE, GTF_START_TY * TILE_SIZE);
-        }
-        gtf_music_update();
-        if(furi_get_tick() - game->loading_start >= game->loading_ms) {
-            gtf_music_stop();
-            game->state = GameStateTitle;
-        }
+        gtf_loading_tick(game);
         return;
     }
     if(game->state != GameStatePlaying) return;
@@ -1718,6 +1705,10 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
         handle_play_input(game, input, dir);
         return;
     }
+    if(game->state == GameStateLoading) {
+        gtf_loading_input(game, input);
+        return;
+    }
 
     if(input->type != InputTypePress && input->type != InputTypeRepeat) return;
     bool press = input->type == InputTypePress;
@@ -1729,11 +1720,7 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
         if(ok || back) game->running = false;
         return;
     case GameStateLoading:
-        if(press) {
-            gtf_music_stop();
-            game->state = GameStateTitle;
-        }
-        return;
+        return; // handled by gtf_loading_input
     case GameStateTitle:
         if(back) game->running = false;
         if(ok) to_menu(game);

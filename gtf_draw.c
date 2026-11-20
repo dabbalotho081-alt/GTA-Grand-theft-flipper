@@ -7,6 +7,7 @@
 #include "gtf_property.h"
 #include "gtf_jobs.h"
 #include "gtf_extras.h"
+#include "gtf_loading.h"
 
 _Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
 
@@ -629,6 +630,29 @@ static void draw_skyline(Canvas* canvas, int ground) {
     canvas_draw_line(canvas, 0, ground, SCREEN_W - 1, ground);
 }
 
+static const char* const TIPS[] = {
+    "Tip: stand in a park\nto heal.",
+    "Tip: hold the opposite\ndirection to brake.",
+    "Tip: people run if they\nsee your gun.",
+    "Tip: guns wait at\nCheckpoint Charlie.",
+    "Tip: four stars bring\na helicopter.",
+    "Tip: five stars bring\nthe army.",
+    "Tip: cops can't bust\nyou while you drive.",
+    "Tip: Waffen Kurt sells\nguns and body armor.",
+    "Tip: Lack & Go garages\nclear your stars.",
+    "Tip: an Imbiss doener\nheals you up.",
+    "Tip: safehouses save\nyour money and guns.",
+    "Tip: tap Back to switch\nweapons, hold for menu.",
+    "Tip: buy a house at Kiez\nImmobilien to park cars.",
+    "Tip: 25 cars to collect.\nThe best are the rarest.",
+    "Tip: spot a Hyperion?\nIt tops 225 km/h.",
+    "Tip: hold Back for Odd\nJobs: taxi, food, justice.",
+    "Tip: 50 packages are\nhidden around Berlin.",
+    "Tip: smoking car? Get to\nLack & Go, or get out!",
+    "Tip: bikes can cut\nthrough the parks.",
+    "Tip: cops can't follow\nyou onto the lakes.",
+};
+
 static void draw_title(Canvas* canvas, GTFGame* game) {
     canvas_set_color(canvas, ColorBlack);
     draw_skyline(canvas, 52);
@@ -639,6 +663,15 @@ static void draw_title(Canvas* canvas, GTFGame* game) {
     canvas_draw_rframe(canvas, 2, 1, 102, 22, 3);
     canvas_draw_str_aligned(canvas, 53, 3, AlignCenter, AlignTop, "GRAND THEFT");
     canvas_draw_str_aligned(canvas, 53, 12, AlignCenter, AlignTop, "FLIPPER: BERLIN");
+
+    // A tip, changing every few seconds.
+    const char* tip = TIPS[(game->tip + game->tick / 80) % (sizeof(TIPS) / sizeof(TIPS[0]))];
+    canvas_set_font(canvas, FontSecondary);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_rbox(canvas, 2, 27, 124, 22, 3);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_rframe(canvas, 2, 27, 124, 22, 3);
+    draw_lines(canvas, 6, 36, tip, 9);
 
     canvas_draw_box(canvas, 0, 53, SCREEN_W, 11);
     int car_x = (int)((game->tick * 2) % 160) - 16;
@@ -697,58 +730,6 @@ static void draw_end(Canvas* canvas, GTFGame* game) {
     canvas_draw_str_aligned(canvas, 64, 38, AlignCenter, AlignTop, score_str);
 }
 
-static const char* const TIPS[] = {
-    "Tip: stand in a park\nto heal.",
-    "Tip: hold the opposite\ndirection to brake.",
-    "Tip: people run if they\nsee your gun.",
-    "Tip: guns wait at\nCheckpoint Charlie.",
-    "Tip: four stars bring\na helicopter.",
-    "Tip: five stars bring\nthe army.",
-    "Tip: cops can't bust\nyou while you drive.",
-    "Tip: Waffen Kurt sells\nguns and body armor.",
-    "Tip: Lack & Go garages\nclear your stars.",
-    "Tip: an Imbiss doener\nheals you up.",
-    "Tip: safehouses save\nyour money and guns.",
-    "Tip: tap Back to switch\nweapons, hold for menu.",
-    "Tip: buy a house at Kiez\nImmobilien to park cars.",
-    "Tip: 25 cars to collect.\nThe best are the rarest.",
-    "Tip: spot a Hyperion?\nIt tops 225 km/h.",
-    "Tip: hold Back for Odd\nJobs: taxi, food, justice.",
-    "Tip: 50 packages are\nhidden around Berlin.",
-    "Tip: smoking car? Get to\nLack & Go, or get out!",
-    "Tip: bikes can cut\nthrough the parks.",
-    "Tip: cops can't follow\nyou onto the lakes.",
-};
-
-static void draw_loading(Canvas* canvas, GTFGame* game) {
-    canvas_set_color(canvas, ColorBlack);
-    draw_skyline(canvas, 30);
-    canvas_set_font(canvas, FontPrimary);
-    canvas_draw_str_aligned(canvas, 64, 32, AlignCenter, AlignTop, "LOADING BERLIN");
-    canvas_draw_rframe(canvas, 14, 42, 100, 6, 2);
-    uint32_t elapsed = furi_get_tick() - game->loading_start;
-    if(elapsed > game->loading_ms) elapsed = game->loading_ms;
-    int fill = game->loading_ms ? (int)(elapsed * 96 / game->loading_ms) : 96;
-    canvas_draw_box(canvas, 16, 44, fill, 2);
-    if(gtf_music_playing()) {
-        // Bouncing eighth note while the theme plays.
-        int bob = (int)((elapsed / 250) % 2);
-        canvas_set_color(canvas, ColorWhite);
-        canvas_draw_rbox(canvas, 0, 0, 14, 12, 2);
-        canvas_set_color(canvas, ColorBlack);
-        canvas_draw_rframe(canvas, 0, 0, 14, 12, 2);
-        canvas_draw_disc(canvas, 5, 8 - bob, 2);
-        canvas_draw_line(canvas, 7, 2 - bob, 7, 8 - bob);
-        canvas_draw_line(canvas, 7, 2 - bob, 10, 4 - bob);
-    }
-    canvas_set_font(canvas, FontSecondary);
-    draw_lines(canvas, 2, 56, TIPS[game->tip % (sizeof(TIPS) / sizeof(TIPS[0]))], 8);
-    canvas_set_color(canvas, ColorWhite);
-    canvas_draw_rbox(canvas, 98, 0, 30, 10, 2);
-    canvas_set_color(canvas, ColorBlack);
-    canvas_draw_rframe(canvas, 98, 0, 30, 10, 2);
-    canvas_draw_str(canvas, 101, 8, "OK:skip");
-}
 
 static void draw_briefing(Canvas* canvas, GTFGame* game) {
     const Mission* m = &gtf_missions[game->story.mission];
@@ -1385,7 +1366,7 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
 
     switch(game->state) {
     case GameStateLoading:
-        draw_loading(canvas, game);
+        gtf_loading_draw(canvas, game);
         return;
     case GameStateBriefing:
         draw_briefing(canvas, game);

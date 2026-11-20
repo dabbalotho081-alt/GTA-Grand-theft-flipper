@@ -3,33 +3,16 @@
 #include <furi.h>
 #include <furi_hal.h>
 
-// 92 BPM on a triplet grid: 12 units per beat, so 8+4 is a swung eighth pair.
-#define UNIT_MS 54
 #define GAP_MS 30
 #define SLIDE_MS 120
+#define KICK_MS 45
 #define VIB_PERIOD_MS 160
 #define VOLUME 0.55f
+#define R 0 // rest
 
-// Note frequencies in Hz.
-#define EB3 156
-#define G3 196
-#define BB3 233
-#define C4 262
-#define D4 294
-#define EB4 311
-#define F4 349
-#define FS4 370
-#define A4 440
-#define BB4 466
-#define C5 523
-#define D5 587
-#define EB5 622
-#define F5 698
-#define G5 784
-#define R 0
-
-#define FX_VIB 1 // vibrato, for the whistle lead
+#define FX_VIB 1 // vibrato on the lead
 #define FX_LEG 2 // no gap before the next note
+#define FX_KICK 4 // pitch dive at the start: the drum hit
 
 typedef struct {
     uint16_t freq;
@@ -38,22 +21,8 @@ typedef struct {
     uint8_t fx;
 } Note;
 
-// Original G-funk style theme: a swung bass riff answered by a sliding whistle lead,
-// over Gm - Eb - Cm - D.
-static const Note THEME[] = {
-    // Gm
-    {G3, 8, 0, 0}, {G3, 4, 0, 0}, {R, 4, 0, 0}, {BB3, 4, 0, 0}, {C4, 4, 0, 0},
-    {F5, 8, D5, FX_VIB | FX_LEG}, {D5, 4, 0, 0}, {F5, 4, 0, 0}, {G5, 8, F5, FX_VIB},
-    // Eb
-    {EB3, 8, 0, 0}, {EB3, 4, 0, 0}, {R, 4, 0, 0}, {G3, 4, 0, 0}, {BB3, 4, 0, 0},
-    {G5, 4, 0, FX_LEG}, {F5, 4, 0, 0}, {D5, 8, 0, FX_VIB | FX_LEG}, {C5, 8, D5, FX_VIB},
-    // Cm
-    {C4, 8, 0, 0}, {C4, 4, 0, 0}, {R, 4, 0, 0}, {EB4, 4, 0, 0}, {F4, 4, 0, 0},
-    {EB5, 8, C5, FX_VIB}, {D5, 4, 0, 0}, {C5, 4, 0, 0}, {BB4, 8, 0, FX_VIB},
-    // D
-    {D4, 8, 0, 0}, {D4, 4, 0, 0}, {R, 4, 0, 0}, {FS4, 4, 0, 0}, {A4, 4, 0, 0},
-    {A4, 4, 0, 0}, {C5, 4, 0, FX_LEG}, {D5, 16, A4, FX_VIB},
-};
+// "Spree Nights", composed by tools/gen_theme.py.
+#include "gtf_theme.h"
 
 #define THEME_LEN (sizeof(THEME) / sizeof(THEME[0]))
 
@@ -65,6 +34,10 @@ uint32_t gtf_music_length_ms(void) {
     uint32_t units = 0;
     for(size_t i = 0; i < THEME_LEN; i++) units += THEME[i].units;
     return units * UNIT_MS;
+}
+
+uint32_t gtf_music_bar_ms(void) {
+    return BAR_MS;
 }
 
 bool gtf_music_playing(void) {
@@ -82,6 +55,7 @@ void gtf_music_start(void) {
 static float note_freq(const Note* n, uint32_t t) {
     float f = n->freq;
     if(n->from && t < SLIDE_MS) f = n->from + (f - n->from) * (float)t / SLIDE_MS;
+    if((n->fx & FX_KICK) && t < KICK_MS) f *= 1.0f + 1.5f * (1.0f - (float)t / KICK_MS);
     if((n->fx & FX_VIB) && t > SLIDE_MS) {
         // Triangle-wave wobble of about 1.5%.
         uint32_t ph = t % VIB_PERIOD_MS;

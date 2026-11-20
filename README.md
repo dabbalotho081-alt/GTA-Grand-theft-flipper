@@ -285,11 +285,27 @@ Pedestrians react to what they see and hear. They run away, with a "!" over thei
 
 The helicopter can be shot down with 6 hits and the tank with 12.
 
-The game opens with a loading screen that shows tips and plays an original 10-second theme on the
-Flipper's speaker ([preview](docs/loading_theme.wav)). The theme is in a laid-back West Coast G-funk
-style: a swung bass riff answered by a sliding, wavering whistle-synth lead over Gm - Eb - Cm - D.
-Any button skips it and stops the music.
-In silent (stealth) mode the theme doesn't play and the screen lasts 3.5 seconds.
+The game opens with a 45-second loading screen: a slideshow of real photos of Berlin, cut on the
+beat of an original theme played on the Flipper's speaker ([preview](docs/loading_theme.wav)).
+It opens and closes on the **GTF BERLIN** logo, and in between the camera slowly pans across the
+Fernsehturm, Alexanderplatz, the Brandenburger Tor, the Oberbaumbruecke, the Berliner Dom, the
+Museumsinsel, the U-Bahn, the Siegessaeule and the Gendarmenmarkt, each with a caption naming the
+place and its district. Each cut flashes white like a camera shutter.
+
+The theme, "Spree Nights", is a synthwave track in A minor at 128 BPM over Am - F - C - G: a
+galloping bass intro, arpeggios, a pumping lead hook with a drum hit on every beat, a breakdown
+and a riser, then the hook an octave higher. It is composed in `tools/gen_theme.py`, which writes
+the note table (`gtf_theme.h`) and the preview.
+
+**Hold OK for 3 seconds to skip** (a bar fills up while you hold it). Back quits the app. Tips
+are now on the title screen. The music can be turned off in Settings, and doesn't play in silent
+(stealth) mode; the slideshow still runs.
+
+The photos are 1-bit dithered with `tools/gen_loading.py`, which writes `files/loading.gtfpix`
+(about 18 KB, streamed from the SD card two photos at a time) and `gtf_slides.h` (captions, camera
+moves and the logo). See the photo credits below.
+
+![The loading screen](docs/loading.png)
 
 ## Graphics
 
@@ -302,7 +318,7 @@ The Flipper's screen is 128 x 64 pixels in black and white, so the game gets its
 - **Effects**: rippling water, trees and bushes, zebra crossings, muzzle flashes, sparks, tire smoke
   when braking hard, and screen shake on crashes and hits
 - **HUD** with a heart and health bar, wanted stars, money, ammo, and the area name
-- **Title screen** with a Berlin skyline, including the Brandenburger Tor and the Fernsehturm
+- **Title screen** with a Berlin skyline, including the Brandenburger Tor and the Fernsehturm, and rotating tips
 
 Sprites are written as ASCII art in `tools/gen_sprites.py`, which generates `gtf_sprites.h`.
 The same script holds the list of car models and generates `gtf_cars.c`.
@@ -376,16 +392,41 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── gtf_cars.c/.h          # Generated table of the 31 vehicle models
 ├── gtf_jobs.c/.h          # Taxi, delivery and vigilante jobs
 ├── gtf_extras.c/.h        # Packages, weather, vibration, stats and settings
-├── gtf_music.c/.h         # Loading-screen theme on the speaker
+├── gtf_loading.c/.h       # Loading screen: photo slideshow, logo, hold-to-skip
+├── gtf_music.c/.h         # Plays the loading-screen theme on the speaker
+├── gtf_theme.h            # Generated theme note table
+├── gtf_slides.h           # Generated slide list and logo
 ├── gtf_draw.c             # Rendering (map, sprites, HUD)
 ├── gtf_map.c/.h           # Streams map chunks from the SD card
 ├── gtf_map_data.c/.h      # Generated landmarks, districts, pickups, planes
 ├── gtf_sprites.h          # Generated sprite bitmaps
 ├── files/berlin.gtfmap    # Generated map, installed with the app
+├── files/loading.gtfpix   # Generated loading-screen photos
 ├── tools/gen_berlin_map.py
 ├── tools/gen_sprites.py
+├── tools/gen_loading.py
+├── tools/gen_theme.py
 └── images/gtf_10px.png    # App icon
 ```
+
+## Photo credits
+
+The loading screen shows these photos, cropped, resized and dithered to 1 bit by
+`tools/gen_loading.py`. Thanks to the photographers for sharing them under open licenses.
+
+| Slide | Photo | By | License |
+|-------|-------|----|---------|
+| Opening title card | [Der Himmel über Berlin](https://www.flickr.com/photos/21617436@N00/52254567364) | abbilder | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| Fernsehturm | [Berlin TV Tower](https://www.flickr.com/photos/16801915@N06/52517743803) | Reading Tom | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| Alexanderplatz | [World Time Clock, AlexanderPlatz, Berlin, Germany](https://wordpress.org/photos/photo/29661f3cc6/) | Michael Burridge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Brandenburger Tor | [Brandenburger Tor / The Brandenburg Gate - Berlin at sunset.](https://www.flickr.com/photos/58415659@N00/51955624645) | kitmasterbloke | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| Oberbaumbruecke | [Oberbaum Bridge](https://www.flickr.com/photos/22083482@N03/51966448887) | George M. Groutas | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| Berliner Dom | [Berlin Cathedral (Berliner Dom)](https://www.flickr.com/photos/14265068@N00/37075380572) | Dave Hamster | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| Museumsinsel | [Bode-Museum](https://www.flickr.com/photos/21617436@N00/51574277985) | abbilder | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| U-Bahn | [U Bahn](https://www.flickr.com/photos/10345599@N03/52472805267) | Francisco Anzola | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| Siegessaeule | [Free Berlin Victory Column trees](https://www.rawpixel.com/image/5927792/photo-image-public-domain-trees-statue) | rawpixel | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Gendarmenmarkt | [Catedral Francesa en la plaza Gendarmenmarkt, Berlín](https://www.flickr.com/photos/26984243@N07/52495791896) | Carlos Reusser | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Closing title card | [Skyline Berlin](https://www.flickr.com/photos/21617436@N00/53771784998) | abbilder | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
 
 ## License of map data
 
