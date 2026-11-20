@@ -4,6 +4,7 @@
 #include "gtf_music.h"
 
 #define GTF_TICK_MS 50
+#define GTF_MUSIC_MS 10
 
 static void gtf_draw_callback(Canvas* canvas, void* ctx) {
     GTFGame* game = ctx;
@@ -37,17 +38,26 @@ int32_t gtf_app(void* p) {
     gui_add_view_port(gui, view_port, GuiLayerFullscreen);
 
     InputEvent event;
+    uint32_t last_tick = furi_get_tick();
     while(game->running) {
-        FuriStatus status = furi_message_queue_get(event_queue, &event, GTF_TICK_MS);
+        // The music needs finer timing than the game for its slides and vibrato.
+        uint32_t wait = gtf_music_playing() ? GTF_MUSIC_MS : GTF_TICK_MS;
+        FuriStatus status = furi_message_queue_get(event_queue, &event, wait);
 
         furi_mutex_acquire(game->mutex, FuriWaitForever);
         if(status == FuriStatusOk) {
             gtf_game_handle_input(game, &event);
         }
-        gtf_game_tick(game);
+        gtf_music_update();
+        bool ticked = false;
+        if(status == FuriStatusOk || furi_get_tick() - last_tick >= GTF_TICK_MS) {
+            gtf_game_tick(game);
+            last_tick = furi_get_tick();
+            ticked = true;
+        }
         furi_mutex_release(game->mutex);
 
-        view_port_update(view_port);
+        if(ticked) view_port_update(view_port);
     }
 
     gtf_music_stop();

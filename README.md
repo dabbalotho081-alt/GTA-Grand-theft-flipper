@@ -96,8 +96,10 @@ Pedestrians react to what they see and hear. They run away, with a "!" over thei
 
 The helicopter can be shot down with 6 hits and the tank with 12.
 
-The game opens with a loading screen that shows tips and plays an original 12-second chiptune theme on
-the Flipper's speaker ([preview](docs/loading_theme.wav)). Any button skips it and stops the music.
+The game opens with a loading screen that shows tips and plays an original 10-second theme on the
+Flipper's speaker ([preview](docs/loading_theme.wav)). The theme is in a laid-back West Coast G-funk
+style: a swung bass riff answered by a sliding, wavering whistle-synth lead over Gm - Eb - Cm - D.
+Any button skips it and stops the music.
 In silent (stealth) mode the theme doesn't play and the screen lasts 3.5 seconds.
 
 ## Graphics
