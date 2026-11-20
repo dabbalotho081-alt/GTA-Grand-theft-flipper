@@ -28,3 +28,4 @@ bool gtf_classic_load(GTFGame* game);
 void gtf_classic_save(GTFGame* game);
 void gtf_shops_settle(GTFGame* game);
 void gtf_dealer_buy(GTFGame* game);
+int gtf_nearest_shop(ShopType type, float x, float y);

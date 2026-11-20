@@ -1,4 +1,5 @@
 #include "gtf_story.h"
+#include "gtf_shops.h"
 
 #include <storage/storage.h>
 
@@ -6,84 +7,210 @@
 #define ARRIVE_RADIUS 32
 #define TARGET_SPAWN_RADIUS 140
 
+#define DOWNED_HELI 1
+#define DOWNED_TANK 2
+
+static const char* const WRONG_CAR = "Not in that car!";
+
+#define GOTO(p, t) {.type = StepGoto, .place = p, .text = t}
+#define DRIVE(p, t) {.type = StepGoto, .place = p, .text = t, .need_car = true}
+
 const Mission gtf_missions[] = {
+    // Chapter 1: arrival.
     {
-        "Welcome to Berlin",
-        "Hauptbahnhof",
-        {"Kai steps off the train\nat Hauptbahnhof with\nempty pockets and one\nphone number.",
-         "Cousin Dario: \"Come to\nthe Spaeti at Rosenthaler\nPlatz. I might have\nwork for you.\""},
-        {{StepGoto, "Rosenthaler Platz", "Go to Rosenthaler Platz", 0, 0, false}},
-        1,
-        50,
+        .title = "Welcome to Berlin",
+        .start = "Hauptbahnhof",
+        .pages = {"Kai steps off the train\nat Hauptbahnhof with\nempty pockets and one\nphone number.",
+                  "Cousin Dario: \"Meet me\nat the Spaeti on\nRosenthaler Platz. I\nhave work for you.\""},
+        .steps = {GOTO("Rosenthaler Platz", "Go to Rosenthaler Platz")},
+        .step_count = 1,
+        .reward = 50,
     },
     {
-        "Wheels",
-        "Rosenthaler Platz",
-        {"Dario: \"Frau Lindner\nruns every Spaeti from\nhere to the Spree. She\nneeds a car. Any car.\"",
-         "\"Bring it to her garage\nat Kottbusser Tor. Try\nnot to scratch it.\""},
-        {{StepStealCar, NULL, "Steal a car", 0, 0, false},
-         {StepGoto, "Kottbusser Tor", "Drive to Kottbusser Tor", 0, 0, true}},
-        2,
-        80,
+        .title = "Wheels",
+        .start = "Rosenthaler Platz",
+        .pages = {"Dario: \"Frau Lindner\nruns every Spaeti from\nhere to the Spree. She\nneeds a car. Any car.\"",
+                  "\"Bring it to her garage\nat Kottbusser Tor. Try\nnot to scratch it.\""},
+        .steps = {{.type = StepStealCar, .text = "Steal a car"},
+                  DRIVE("Kottbusser Tor", "Drive to Kottbusser Tor")},
+        .step_count = 2,
+        .reward = 80,
     },
     {
-        "Hot Delivery",
-        "Kottbusser Tor",
-        {"Frau Lindner: \"Dario\nsays you are quick.\nLet us find out.\"",
-         "\"Grab a package at\nAlexanderplatz and take\nit to the East Side\nGallery. Two minutes.\""},
-        {{StepGoto, "Alexanderplatz", "Get the package", 0, 0, false},
-         {StepGoto, "East Side Gallery", "Deliver it!", 120, 0, false}},
-        2,
-        120,
+        .title = "Hot Delivery",
+        .start = "Kottbusser Tor",
+        .pages = {"Frau Lindner: \"Dario\nsays you are quick.\nLet us find out.\"",
+                  "\"Grab a package at\nAlexanderplatz and take\nit to the East Side\nGallery. Two minutes.\""},
+        .steps = {GOTO("Alexanderplatz", "Get the package"),
+                  {.type = StepGoto, .place = "East Side Gallery", .text = "Deliver it!", .time_limit = 120}},
+        .step_count = 2,
+        .reward = 120,
     },
     {
-        "Clean Getaway",
-        "East Side Gallery",
-        {"The buyer was an\nundercover cop. Sirens\nare coming from every\ndirection.",
-         "Shake them off, then\nlie low at Tempelhofer\nFeld until it is quiet."},
-        {{StepLoseCops, NULL, "Lose the cops", 0, 2, false},
-         {StepGoto, "Tempelhofer Feld", "Hide at Tempelhofer Feld", 0, 0, false}},
-        2,
-        150,
+        .title = "Clean Getaway",
+        .start = "East Side Gallery",
+        .pages = {"The buyer was an\nundercover cop. Sirens\nare coming from every\ndirection.",
+                  "Shake them off, then\nlie low at Tempelhofer\nFeld until it is quiet."},
+        .steps = {{.type = StepLoseCops, .text = "Lose the cops", .set_wanted = 2},
+                  GOTO("Tempelhofer Feld", "Hide at Tempelhofer Feld")},
+        .step_count = 2,
+        .reward = 150,
     },
     {
-        "Turf War",
-        "Tempelhofer Feld",
-        {"The Ostkreuz crew sent\na dealer to sell on\nLindner's corner at\nHermannplatz.",
-         "Lindner: \"Pick up a gun\nat Checkpoint Charlie.\nThen make sure he never\ncomes back.\""},
-        {{StepGetWeapon, "Checkpoint Charlie", "Get a gun", 0, 0, false},
-         {StepKill, "Hermannplatz", "Take out the dealer", 0, 0, false}},
-        2,
-        200,
+        .title = "Turf War",
+        .start = "Tempelhofer Feld",
+        .pages = {"The Ostkreuz crew sent\na dealer to sell on\nLindner's corner at\nHermannplatz.",
+                  "Lindner: \"Pick up a gun\nat Checkpoint Charlie.\nThen make sure he never\ncomes back.\""},
+        .steps = {{.type = StepGetWeapon, .place = "Checkpoint Charlie", .text = "Get a gun"},
+                  {.type = StepKill, .place = "Hermannplatz", .text = "Take out the dealer", .value = 1}},
+        .step_count = 2,
+        .reward = 200,
     },
     {
-        "Ku'damm Run",
-        "Hermannplatz",
-        {"The Ostkreuz crew wants\nrevenge. Lindner has a\ndriver waiting for you\nout west.",
-         "\"He leaves the Ku'damm\nin 100 seconds. With or\nwithout you.\""},
-        {{StepStealCar, NULL, "Steal a car", 0, 0, false},
-         {StepGoto, "Kurfuerstendamm", "Race to the Ku'damm!", 100, 0, true}},
-        2,
-        250,
+        .title = "Ku'damm Run",
+        .start = "Hermannplatz",
+        .pages = {"The Ostkreuz crew wants\nrevenge. Lindner has a\ndriver waiting for you\nout west.",
+                  "\"He leaves the Ku'damm\nin 100 seconds. With or\nwithout you.\""},
+        .steps = {{.type = StepStealCar, .text = "Steal a car"},
+                  {.type = StepGoto, .place = "Kurfuerstendamm", .text = "Race to the Ku'damm!", .time_limit = 100, .need_car = true}},
+        .step_count = 2,
+        .reward = 250,
     },
     {
-        "Heat",
-        "Kurfuerstendamm",
-        {"The driver hands you a\nbriefcase: the Ostkreuz\ncrew's books. Every cop\nin town wants it.",
-         "\"Bring it to the old\nstadium. And keep an\neye on the sky.\""},
-        {{StepGoto, "Olympiastadion", "Reach the Olympiastadion", 0, 4, false}},
-        1,
-        350,
+        .title = "Heat",
+        .start = "Kurfuerstendamm",
+        .pages = {"The driver hands you a\nbriefcase: the Ostkreuz\ncrew's books. Every cop\nin town wants it.",
+                  "\"Bring it to the old\nstadium. And keep an\neye on the sky.\""},
+        .steps = {{.type = StepGoto, .place = "Olympiastadion", .text = "Reach the Olympiastadion", .set_wanted = 4}},
+        .step_count = 1,
+        .reward = 350,
     },
     {
-        "Last Flight",
-        "Treptower Park",
-        {"Days later. Lindner\nsold you out to keep\nthe books for herself.",
-         "Now the army is rolling\nin. One way out: a\nplane from BER.",
-         "Don't stop. Don't look\nback."},
-        {{StepGoto, "BER Terminal 1", "Escape to BER Terminal 1", 0, 5, false}},
-        1,
-        1000,
+        .title = "Last Flight",
+        .start = "Treptower Park",
+        .pages = {"Days later. Lindner\nsold you out to keep\nthe books for herself.",
+                  "Now the army is rolling\nin. One way out: a\nplane from BER.",
+                  "Don't stop. Don't look\nback."},
+        .steps = {{.type = StepGoto, .place = "BER Terminal 1", .text = "Escape to BER Terminal 1", .set_wanted = 5}},
+        .step_count = 1,
+        .reward = 1000,
+    },
+
+    // Chapter 2: the return.
+    {
+        .title = "Homecoming",
+        .start = "BER Terminal 1",
+        .pages = {"CHAPTER 2\n\nOne year later.",
+                  "Kai lands at BER with a\nnew passport and an old\ngrudge. Lindner owns\nhalf of Berlin now.",
+                  "A message from Dario:\n\"Treptower Park. Come\nalone. Come fast.\""},
+        .steps = {{.type = StepStealCar, .text = "Find some wheels"},
+                  DRIVE("Treptower Park", "Go to Treptower Park")},
+        .step_count = 2,
+        .reward = 300,
+    },
+    {
+        .title = "Gear Up",
+        .start = "Treptower Park",
+        .pages = {"Dario: \"Lindner's crew\ncarries heat these days.\nYou need armor before\nanything else.\"",
+                  "\"Here's a pistol and a\nlittle cash. Waffen Kurt\nwill sort you out. Then\ngo to Hermannplatz.\""},
+        .steps = {{.type = StepGetArmor, .text = "Buy armor at Waffen Kurt", .hint = ShopGun + 1},
+                  GOTO("Hermannplatz", "Go to Hermannplatz")},
+        .step_count = 2,
+        .reward = 300,
+        .cash = 1000,
+        .weapon = WeaponPistol,
+        .ammo = 30,
+    },
+    {
+        .title = "Fast Company",
+        .start = "Hermannplatz",
+        .pages = {"Lindner's courier moves\ncash in fancy cars. To\nkeep up, you need\nsomething better.",
+                  "Steal an Uncommon car\nor better, then reach\nPotsdamer Platz before\nhe makes the drop."},
+        .steps = {{.type = StepStealCar, .text = "Steal an Uncommon car+", .value = 1},
+                  {.type = StepGoto, .place = "Potsdamer Platz", .text = "Race to Potsdamer Platz", .time_limit = 150, .need_car = true, .value = 1}},
+        .step_count = 2,
+        .reward = 450,
+    },
+    {
+        .title = "Sky Watch",
+        .start = "Potsdamer Platz",
+        .pages = {"The courier called it\nin. A police chopper is\nalready overhead.",
+                  "Dario tosses you a\nrocket launcher. \"Bring\nit down, then vanish.\""},
+        .steps = {{.type = StepDownHeli, .text = "Shoot down the chopper", .set_wanted = 4},
+                  {.type = StepLoseCops, .text = "Lose the cops", .hint = ShopSpray + 1}},
+        .step_count = 2,
+        .reward = 600,
+        .weapon = WeaponRocket,
+        .ammo = 8,
+    },
+    {
+        .title = "Lieutenants",
+        .start = "Hackescher Markt",
+        .pages = {"Lindner rules through\nthree lieutenants. They\nmeet every Friday at\nAlexanderplatz.",
+                  "Dario: \"Here's an SMG.\nAll three, Kai. Don't\nlet a single one get\naway.\""},
+        .steps = {{.type = StepKill, .place = "Alexanderplatz", .text = "Take out 3 lieutenants", .value = 3}},
+        .step_count = 1,
+        .reward = 700,
+        .weapon = WeaponSMG,
+        .ammo = 90,
+    },
+    {
+        .title = "Paint Job",
+        .start = "Alexanderplatz",
+        .pages = {"Every cop in Mitte saw\nthat. Three stars and\nclimbing.",
+                  "Drive through a Lack &\nGo for fresh paint, then\nmeet Dario at the\nOberbaumbruecke."},
+        .steps = {{.type = StepStealCar, .text = "Grab a car"},
+                  {.type = StepLoseCops, .text = "Respray at Lack & Go", .set_wanted = 3, .hint = ShopSpray + 1},
+                  GOTO("Oberbaumbruecke", "Go to Oberbaumbruecke")},
+        .step_count = 3,
+        .reward = 600,
+        .cash = 1500,
+    },
+    {
+        .title = "Checkpoint Run",
+        .start = "Oberbaumbruecke",
+        .pages = {"Lindner's banker only\ntrusts the fastest\ndriver in town.",
+                  "Prove it: Checkpoint\nCharlie, Gendarmenmarkt,\nBrandenburger Tor. The\nclock is running."},
+        .steps = {{.type = StepStealCar, .text = "Pick your ride"},
+                  {.type = StepGoto, .place = "Checkpoint Charlie", .text = "Checkpoint 1/3", .time_limit = 75, .need_car = true},
+                  {.type = StepGoto, .place = "Gendarmenmarkt", .text = "Checkpoint 2/3", .time_limit = 40, .need_car = true},
+                  {.type = StepGoto, .place = "Brandenburger Tor", .text = "Checkpoint 3/3", .time_limit = 45, .need_car = true}},
+        .step_count = 4,
+        .reward = 800,
+    },
+    {
+        .title = "Tank Trap",
+        .start = "Olympiastadion",
+        .pages = {"Lindner bribed an army\nofficer. A tank guards\nthe road to her villa.",
+                  "Dario: \"Ten rockets.\nThat thing goes down,\nthen we head for the\nTeufelsberg.\""},
+        .steps = {{.type = StepDestroyTank, .text = "Destroy the tank", .set_wanted = 5},
+                  GOTO("Teufelsberg", "Go to the Teufelsberg")},
+        .step_count = 2,
+        .reward = 1200,
+        .weapon = WeaponRocket,
+        .ammo = 10,
+    },
+    {
+        .title = "The Books",
+        .start = "Teufelsberg",
+        .pages = {"From the old listening\nstation you spot her:\nLindner, walking in the\nBotanischer Garten.",
+                  "She still carries the\nOstkreuz books. This\nends today."},
+        .steps = {GOTO("Botanischer Garten", "Go to Botanischer Garten"),
+                  {.type = StepKill, .place = "Botanischer Garten", .text = "Stop Frau Lindner", .value = 1}},
+        .step_count = 2,
+        .reward = 1500,
+        .weapon = WeaponPistol,
+        .ammo = 40,
+    },
+    {
+        .title = "Kings of Berlin",
+        .start = "Botanischer Garten",
+        .pages = {"Lindner is gone and the\nbooks are yours. The\nwhole city knows the\nname Kai.",
+                  "Dario: \"One last ride.\nMeet me at the\nFernsehturm. Arrive in\nstyle: a Rare car.\""},
+        .steps = {{.type = StepStealCar, .text = "Steal a Rare car+", .value = 2},
+                  {.type = StepGoto, .place = "Fernsehturm", .text = "Drive to the Fernsehturm", .set_wanted = 3, .need_car = true, .value = 2}},
+        .step_count = 2,
+        .reward = 3000,
     },
 };
 
@@ -133,17 +260,25 @@ static void begin_step(GTFGame* game) {
     const MissionStep* s = current_step(game);
     game->story.timer = s->time_limit * TICKS_PER_SECOND;
     game->story.target_spawned = false;
+    game->story.kills = 0;
+    game->story.downed = 0;
     if(s->set_wanted) gtf_set_wanted(game, s->set_wanted);
     gtf_show_message(game, s->text);
 }
 
 void gtf_story_start_mission(GTFGame* game) {
+    const Mission* m = current(game);
     float x, y;
-    gtf_place_xy(current(game)->start, &x, &y);
+    gtf_place_xy(m->start, &x, &y);
     gtf_reset_world(game, x, y);
     game->mode = ModeStory;
+    game->player.money = m->cash;
+    if(m->weapon != WeaponNone) {
+        game->player.weapon = m->weapon;
+        game->player.ammo[m->weapon] = m->ammo;
+    }
     game->story.step = 0;
-    game->story.reward = current(game)->reward;
+    game->story.reward = m->reward;
     begin_step(game);
     game->state = GameStatePlaying;
 }
@@ -181,29 +316,74 @@ void gtf_story_next(GTFGame* game) {
 }
 
 void gtf_story_target_killed(GTFGame* game) {
-    if(game->mode == ModeStory && game->state == GameStatePlaying &&
-       current_step(game)->type == StepKill) {
+    if(game->mode != ModeStory || game->state != GameStatePlaying) return;
+    const MissionStep* s = current_step(game);
+    if(s->type != StepKill) return;
+    int needed = s->value ? s->value : 1;
+    if(++game->story.kills >= needed) {
         complete_step(game);
+        return;
     }
+    // Bring in the next target.
+    static char msg[24];
+    snprintf(msg, sizeof(msg), "%d down, %d to go", game->story.kills, needed - game->story.kills);
+    gtf_show_message(game, msg);
+    game->story.target_spawned = false;
+}
+
+void gtf_story_vehicle_destroyed(GTFGame* game, bool tank) {
+    game->story.downed |= tank ? DOWNED_TANK : DOWNED_HELI;
+}
+
+static bool shop_hint(const MissionStep* s, GTFGame* game, float* x, float* y) {
+    if(!s->hint) return false;
+    int i = gtf_nearest_shop((ShopType)(s->hint - 1), game->player.x, game->player.y);
+    if(i < 0) return false;
+    *x = (float)(gtf_shops[i].tx * TILE_SIZE + TILE_SIZE / 2);
+    *y = (float)(gtf_shops[i].ty * TILE_SIZE + TILE_SIZE / 2);
+    return true;
 }
 
 bool gtf_story_target(GTFGame* game, float* x, float* y) {
     // A mission is in progress whenever story mode has a live game (playing, paused or on the map).
     if(game->mode != ModeStory || !game->has_game) return false;
     const MissionStep* s = current_step(game);
-    if(!s->place) return false;
-    if(s->type == StepKill && game->story.target_spawned) {
-        for(int i = 0; i < MAX_NPCS; i++) {
-            if(game->npcs[i].active && game->npcs[i].is_target) {
-                *x = game->npcs[i].x;
-                *y = game->npcs[i].y;
-                return true;
+    switch(s->type) {
+    case StepDownHeli:
+        if(!game->heli.active) return false;
+        *x = game->heli.x;
+        *y = game->heli.y;
+        return true;
+    case StepDestroyTank:
+        if(!game->tank.active) return false;
+        *x = game->tank.x;
+        *y = game->tank.y;
+        return true;
+    case StepKill:
+        if(game->story.target_spawned) {
+            for(int i = 0; i < MAX_NPCS; i++) {
+                if(game->npcs[i].active && game->npcs[i].is_target) {
+                    *x = game->npcs[i].x;
+                    *y = game->npcs[i].y;
+                    return true;
+                }
             }
+            return false;
         }
-        return false;
+        break;
+    default:
+        break;
     }
-    gtf_place_xy(s->place, x, y);
-    return true;
+    if(s->place) {
+        gtf_place_xy(s->place, x, y);
+        return true;
+    }
+    return shop_hint(s, game, x, y);
+}
+
+static bool car_good_enough(GTFGame* game, uint8_t min_rarity) {
+    Player* p = &game->player;
+    return p->in_car && gtf_car_models[game->cars[p->car_index].type].rarity >= min_rarity;
 }
 
 void gtf_story_tick(GTFGame* game) {
@@ -227,10 +407,13 @@ void gtf_story_tick(GTFGame* game) {
 
     switch(s->type) {
     case StepGoto:
-        if(near && (!s->need_car || p->in_car)) complete_step(game);
+        if(near && (!s->need_car || car_good_enough(game, s->value))) complete_step(game);
+        if(near && s->need_car && p->in_car && !car_good_enough(game, s->value) && game->message != WRONG_CAR) {
+            gtf_show_message(game, WRONG_CAR);
+        }
         break;
     case StepStealCar:
-        if(p->in_car) complete_step(game);
+        if(car_good_enough(game, s->value)) complete_step(game);
         break;
     case StepLoseCops:
         if(p->wanted_level == 0) complete_step(game);
@@ -238,12 +421,21 @@ void gtf_story_tick(GTFGame* game) {
     case StepGetWeapon:
         if(gtf_armed(p)) complete_step(game);
         break;
+    case StepGetArmor:
+        if(p->armor > 0) complete_step(game);
+        break;
+    case StepDownHeli:
+        if(game->story.downed & DOWNED_HELI) complete_step(game);
+        break;
+    case StepDestroyTank:
+        if(game->story.downed & DOWNED_TANK) complete_step(game);
+        break;
     case StepKill:
         if(!game->story.target_spawned &&
            gtf_dist_sq(p->x, p->y, tx, ty) < TARGET_SPAWN_RADIUS * TARGET_SPAWN_RADIUS) {
             if(gtf_spawn_target(game, tx, ty) >= 0) {
                 game->story.target_spawned = true;
-                gtf_show_message(game, "There he is!");
+                if(game->story.kills == 0) gtf_show_message(game, "Target spotted!");
             }
         }
         break;

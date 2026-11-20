@@ -3,11 +3,14 @@
 #include "gtf.h"
 
 typedef enum {
-    StepGoto,
-    StepStealCar,
+    StepGoto, // reach place; need_car and value (minimum car rarity) can apply
+    StepStealCar, // get into any car of at least rarity `value`
     StepLoseCops,
     StepGetWeapon,
-    StepKill,
+    StepGetArmor,
+    StepKill, // take out `value` targets (at least one) near place
+    StepDownHeli,
+    StepDestroyTank,
 } StepType;
 
 typedef struct {
@@ -17,10 +20,12 @@ typedef struct {
     uint16_t time_limit;
     uint8_t set_wanted;
     bool need_car;
+    uint8_t value;
+    uint8_t hint; // ShopType + 1: point the arrow at the nearest shop of that type
 } MissionStep;
 
 #define MISSION_PAGES 3
-#define MISSION_STEPS 3
+#define MISSION_STEPS 4
 
 typedef struct {
     const char* title;
@@ -29,6 +34,9 @@ typedef struct {
     MissionStep steps[MISSION_STEPS];
     uint8_t step_count;
     uint16_t reward;
+    uint16_t cash; // money in your pocket at the start
+    WeaponType weapon; // weapon handed over at the start
+    uint8_t ammo;
 } Mission;
 
 extern const Mission gtf_missions[];
@@ -41,4 +49,5 @@ void gtf_story_tick(GTFGame* game);
 void gtf_story_fail(GTFGame* game, const char* reason);
 void gtf_story_next(GTFGame* game);
 void gtf_story_target_killed(GTFGame* game);
+void gtf_story_vehicle_destroyed(GTFGame* game, bool tank);
 bool gtf_story_target(GTFGame* game, float* x, float* y);

@@ -193,7 +193,7 @@ void gtf_shop_buy(GTFGame* game) {
     game->shop_note = "Thanks!";
 }
 
-static int nearest_of(ShopType type, float x, float y) {
+int gtf_nearest_shop(ShopType type, float x, float y) {
     int best = -1;
     float best_d = 0;
     for(int i = 0; i < GTF_SHOP_COUNT; i++) {
@@ -212,7 +212,7 @@ static int nearest_of(ShopType type, float x, float y) {
 // Wasted or busted in classic mode: lose the guns, pay up, and start again nearby.
 void gtf_respawn(GTFGame* game, ShopType at) {
     int money = game->player.money - RESPAWN_FEE;
-    int i = nearest_of(at, game->player.x, game->player.y);
+    int i = gtf_nearest_shop(at, game->player.x, game->player.y);
     float x, y;
     shop_xy(i, &x, &y);
     gtf_reset_world(game, x, y);

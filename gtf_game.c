@@ -294,6 +294,13 @@ void gtf_place_xy(const char* name, float* x, float* y) {
             return;
         }
     }
+    for(int i = 0; i < GTF_DISTRICT_COUNT; i++) {
+        if(strcmp(gtf_districts[i].name, name) == 0) {
+            *x = (float)(gtf_districts[i].tx * TILE_SIZE + TILE_SIZE / 2);
+            *y = (float)(gtf_districts[i].ty * TILE_SIZE + TILE_SIZE / 2);
+            return;
+        }
+    }
     *x = (float)(GTF_START_TX * TILE_SIZE + TILE_SIZE / 2);
     *y = (float)(GTF_START_TY * TILE_SIZE + TILE_SIZE / 2);
 }
@@ -581,6 +588,7 @@ static void damage_heli(GTFGame* game, int damage) {
     if(h->hp <= 0) {
         h->active = false;
         game->player.money += 1000;
+        gtf_story_vehicle_destroyed(game, false);
         explode(game, h->x, h->y);
     }
 }
@@ -592,6 +600,7 @@ static void damage_tank(GTFGame* game, int damage) {
     if(t->hp <= 0) {
         t->active = false;
         game->player.money += 1500;
+        gtf_story_vehicle_destroyed(game, true);
         explode(game, t->x, t->y);
     }
 }
@@ -817,11 +826,6 @@ static void bullet_from_player(GTFGame* game, Bullet* b) {
         bump_wanted(game, 1);
         alarm(game, cop->x, cop->y, 70, true);
     }
-    Heli* h = &game->heli;
-    if(b->active && h->active && hit_box(b, h->x, h->y, 7)) {
-        spawn_sparks(game, b->x, b->y);
-        if(!impact(game, b)) damage_heli(game, b->damage);
-    }
     Tank* t = &game->tank;
     if(b->active && t->active && hit_box(b, t->x, t->y, 6)) {
         spawn_sparks(game, b->x, b->y);
@@ -837,6 +841,14 @@ static void update_bullets(GTFGame* game) {
 
         b->x += b->vx;
         b->y += b->vy;
+
+        // The helicopter flies above the rooftops, so it can be hit over buildings too.
+        Heli* h = &game->heli;
+        if(b->from_player && h->active && hit_box(b, h->x, h->y, 7)) {
+            spawn_sparks(game, b->x, b->y);
+            if(!impact(game, b)) damage_heli(game, b->damage);
+            continue;
+        }
 
         bool expired = b->ttl > 0 && --b->ttl == 0;
         TileType t = gtf_tile_at(b->x, b->y);

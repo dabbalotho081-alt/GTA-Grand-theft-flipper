@@ -220,6 +220,8 @@ typedef struct {
     uint8_t saved;
     int32_t timer;
     bool target_spawned;
+    uint8_t kills;
+    uint8_t downed; // helicopter and tank destroyed during the current step
     const char* fail_reason;
     int reward;
 } Story;

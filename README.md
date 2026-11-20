@@ -49,8 +49,9 @@ Terminal 1.
 
 ## Modes
 
-**Story mode** is an 8-mission campaign. Kai arrives at Hauptbahnhof broke, starts running jobs for
-Frau Lindner's kiosk empire, takes on the rival Ostkreuz crew, and ends up fleeing the city from BER.
+**Story mode** is an 18-mission campaign in two chapters. In Chapter 1, Kai arrives at Hauptbahnhof
+broke, runs jobs for Frau Lindner's kiosk empire, takes on the rival Ostkreuz crew, and ends up
+fleeing the city from BER. In Chapter 2, Kai comes back a year later to settle things with Lindner.
 
 | # | Mission | Goal |
 |---|---------|------|
@@ -62,9 +63,21 @@ Frau Lindner's kiosk empire, takes on the rival Ostkreuz crew, and ends up fleei
 | 6 | Ku'damm Run | Steal a car and reach the Ku'damm in 100 seconds |
 | 7 | Heat | Reach the Olympiastadion with 4 stars and a helicopter on you |
 | 8 | Last Flight | Escape to BER Terminal 1 with 5 stars and tanks |
+| | **Chapter 2** | |
+| 9 | Homecoming | Land at BER, steal a car and meet Dario at Treptower Park |
+| 10 | Gear Up | Buy body armor at the nearest Waffen Kurt, then go to Hermannplatz |
+| 11 | Fast Company | Steal an Uncommon (or better) car and race to Potsdamer Platz in 150 seconds |
+| 12 | Sky Watch | Shoot down the police helicopter with the rockets you're given, then lose the cops |
+| 13 | Lieutenants | Take out Lindner's three lieutenants at Alexanderplatz with an SMG |
+| 14 | Paint Job | Lose 3 stars at a Lack & Go respray, then meet at the Oberbaumbruecke |
+| 15 | Checkpoint Run | Timed race: Checkpoint Charlie, Gendarmenmarkt, Brandenburger Tor |
+| 16 | Tank Trap | Destroy the army tank with 10 rockets, then regroup at the Teufelsberg |
+| 17 | The Books | Track down Frau Lindner at the Botanischer Garten |
+| 18 | Kings of Berlin | Arrive at the Fernsehturm in a Rare (or better) car |
 
-Each mission opens with a briefing. During play, an arrow points to the objective and a timer shows
-when one is running. If you fail, OK retries the mission. Progress is saved to the SD card, so the
+Each mission opens with a briefing. During play, an arrow points to the objective (a place, a
+target, the helicopter or tank, or the nearest shop you need) and a timer shows when one is running.
+Some missions hand you cash or a weapon at the start. If you fail, OK retries the mission. Progress is saved to the SD card, so the
 menu picks up where you left off.
 
 **Classic mode** is free roam: cause trouble anywhere in Berlin and run up your money.
@@ -228,6 +241,8 @@ The same script holds the list of car models and generates `gtf_cars.c`.
 ![Houses, garages and the car dealer](docs/property.png)
 
 ![All 25 car models](docs/cars.png)
+
+![Chapter 2 missions](docs/chapter2.png)
 
 ## Building
 

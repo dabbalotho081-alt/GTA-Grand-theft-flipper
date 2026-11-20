@@ -761,7 +761,7 @@ static void draw_story_screen(Canvas* canvas, GTFGame* game) {
         canvas_set_font(canvas, FontSecondary);
         draw_lines(
             canvas, 3, 22,
-            "The plane climbs over\nBER with Kai and the\nbooks on board. Berlin\nwill remember the name.",
+            "Kai and Dario watch the\ncity lights from the\nFernsehturm. Berlin is\ntheirs now.",
             9);
         canvas_draw_str_aligned(canvas, 126, 63, AlignRight, AlignBottom, "Thanks for playing GTF");
         break;
