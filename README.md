@@ -49,9 +49,10 @@ Terminal 1.
 
 ## Modes
 
-**Story mode** is an 18-mission campaign in two chapters. In Chapter 1, Kai arrives at Hauptbahnhof
+**Story mode** is a 24-mission campaign in three chapters. In Chapter 1, Kai arrives at Hauptbahnhof
 broke, runs jobs for Frau Lindner's kiosk empire, takes on the rival Ostkreuz crew, and ends up
 fleeing the city from BER. In Chapter 2, Kai comes back a year later to settle things with Lindner.
+In Chapter 3, Kai and Dario start Spree Motors, a car export business, and steal to order.
 
 | # | Mission | Goal |
 |---|---------|------|
@@ -74,6 +75,13 @@ fleeing the city from BER. In Chapter 2, Kai comes back a year later to settle t
 | 16 | Tank Trap | Destroy the army tank with 10 rockets, then regroup at the Teufelsberg |
 | 17 | The Books | Track down Frau Lindner at the Botanischer Garten |
 | 18 | Kings of Berlin | Arrive at the Fernsehturm in a Rare (or better) car |
+| | **Chapter 3** | |
+| 19 | New Business | Steal a Rare (or better) car and deliver it to Moabit in at least 60% condition |
+| 20 | Night Falcon | Steal the Nachtfalke parked at the KaDeWe and get it to the Hauptbahnhof in 2 minutes at 80%+ |
+| 21 | Water Route | Take the Havel Jet moored at Strandbad Wannsee, meet a yacht off the Pfaueninsel, lose the cops |
+| 22 | Shortcut | Race the Kiezrad 125 through the Tiergarten to the Siegessaeule and the Zoo |
+| 23 | The Collector | Take out the collector and his two bodyguards at Schloss Charlottenburg |
+| 24 | Export Empire | Steal the Hyperion at Potsdamer Platz and get it to BER, at least half intact, with 5 stars |
 
 Each mission opens with a briefing. During play, an arrow points to the objective (a place, a
 target, the helicopter or tank, or the nearest shop you need) and a timer shows when one is running.
@@ -200,6 +208,10 @@ $500 streak bonus.
 | Taxi driver | A car | Stop next to the waving fare, then drive them to a landmark or district. Faster trips pay more |
 | Doener delivery | A car or bike | Pick up an order at the nearest Imbiss and deliver it to a house before it gets cold |
 | Vigilante | A gun | Hunt down criminals who run from you. From the fourth one on, they shoot back. No stars for these |
+| Car export | Nothing | A buyer orders a car of a minimum rarity. Steal one (the arrow points at a match in traffic) and deliver it. You're paid an eighth of its value, scaled by its condition, and the buyer keeps the car |
+| Street race | A car or bike | Four checkpoints across the city against the clock |
+| Getaway driver | A car | Stop at a shop to collect a robbery crew (3 stars), lose the cops, then drop them at a hideout |
+| Boat smuggling | A boat | Collect a crate at a pier and deliver it to another pier on the same lake or river (2 stars) |
 
 ### Vehicle damage
 
@@ -292,6 +304,8 @@ The same script holds the list of car models and generates `gtf_cars.c`.
 ![Chapter 2 missions](docs/chapter2.png)
 
 ![Odd jobs, damage, bikes, boats and weather](docs/extras.png)
+
+![More jobs and Chapter 3](docs/chapter3.png)
 
 ## Building
 

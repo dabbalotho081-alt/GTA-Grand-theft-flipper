@@ -612,7 +612,7 @@ static void update_car_ai(GTFGame* game) {
             if(car->speed > 0 && game->tick % 6 == 0) {
                 spawn_particle(game, ParticleWake, car->x - DIR_DX[car->dir] * 6, car->y - DIR_DY[car->dir] * 6, 0, 0, 12);
             }
-            if(gtf_dist_sq(car->x, car->y, game->player.x, game->player.y) > DESPAWN_DISTANCE * DESPAWN_DISTANCE) {
+            if(!car->reserved && gtf_dist_sq(car->x, car->y, game->player.x, game->player.y) > DESPAWN_DISTANCE * DESPAWN_DISTANCE) {
                 place_car(game, car, true);
             }
             continue;
@@ -634,8 +634,8 @@ static void update_car_ai(GTFGame* game) {
             car->dir = opposite(car->dir);
         }
 
-        if(gtf_dist_sq(car->x, car->y, game->player.x, game->player.y) >
-           DESPAWN_DISTANCE * DESPAWN_DISTANCE) {
+        if(!car->reserved && gtf_dist_sq(car->x, car->y, game->player.x, game->player.y) >
+                                 DESPAWN_DISTANCE * DESPAWN_DISTANCE) {
             place_car(game, car, true);
         }
     }
@@ -1080,6 +1080,72 @@ bool gtf_spawn_player_car(GTFGame* game, uint8_t type, float x, float y) {
     car->dir = (Direction)rand_range(0, 3);
     enter_car(game, slot);
     return true;
+}
+
+// A parked mission car (or moored boat) near a spot; traffic will not recycle it.
+int gtf_spawn_parked_car(GTFGame* game, uint8_t model, float x, float y) {
+    float cx, cy;
+    bool boat = gtf_car_models[model].kind == GTF_KIND_BOAT;
+    if(boat) {
+        // Moor it right at the shore so it can be boarded from land.
+        bool found = false;
+        int tx0 = (int)x / TILE_SIZE, ty0 = (int)y / TILE_SIZE;
+        for(int r = 0; r < 24 && !found; r++) {
+            for(int dy = -r; dy <= r && !found; dy++) {
+                for(int dx = -r; dx <= r && !found; dx++) {
+                    if(abs(dx) != r && abs(dy) != r) continue;
+                    int tx = tx0 + dx, ty = ty0 + dy;
+                    if(gtf_get_tile(tx, ty) != TileWater) continue;
+                    if(!gtf_tile_walkable(gtf_get_tile(tx + 1, ty)) && !gtf_tile_walkable(gtf_get_tile(tx - 1, ty)) &&
+                       !gtf_tile_walkable(gtf_get_tile(tx, ty + 1)) && !gtf_tile_walkable(gtf_get_tile(tx, ty - 1))) {
+                        continue;
+                    }
+                    cx = (float)(tx * TILE_SIZE + TILE_SIZE / 2);
+                    cy = (float)(ty * TILE_SIZE + TILE_SIZE / 2);
+                    found = true;
+                }
+            }
+        }
+        if(!found) return -1;
+    } else if(!find_spot(x, y, 40, false, is_car_lane, &cx, &cy) && !find_spot(x, y, 60, false, driveable, &cx, &cy)) {
+        return -1;
+    }
+    int slot = -1;
+    float far = -1;
+    for(int i = 0; i < MAX_CARS; i++) {
+        Car* car = &game->cars[i];
+        if(!car->active) {
+            slot = i;
+            break;
+        }
+        float d = gtf_dist_sq(car->x, car->y, game->player.x, game->player.y);
+        if(!car->occupied && !car->reserved && d > far) {
+            far = d;
+            slot = i;
+        }
+    }
+    if(slot < 0) return -1;
+    Car* car = &game->cars[slot];
+    memset(car, 0, sizeof(Car));
+    car->x = cx;
+    car->y = cy;
+    car->active = true;
+    car->type = model;
+    car->health = 100;
+    car->reserved = true;
+    car->dir = (Direction)rand_range(0, 3);
+    return slot;
+}
+
+static void exit_car(GTFGame* game);
+
+// The buyer drives the delivered car away and the player steps out.
+void gtf_hand_over_car(GTFGame* game) {
+    Player* p = &game->player;
+    if(!p->in_car) return;
+    int index = p->car_index;
+    exit_car(game);
+    if(!p->in_car) game->cars[index].active = false;
 }
 
 static int nearest_free_car(GTFGame* game) {

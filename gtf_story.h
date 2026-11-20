@@ -11,6 +11,7 @@ typedef enum {
     StepKill, // take out `value` targets (at least one) near place
     StepDownHeli,
     StepDestroyTank,
+    StepStealModel, // a specific model (`value`) is parked near place; get into it
 } StepType;
 
 typedef struct {
@@ -22,6 +23,8 @@ typedef struct {
     bool need_car;
     uint8_t value;
     uint8_t hint; // ShopType + 1: point the arrow at the nearest shop of that type
+    uint8_t vehicle; // GTF_KIND + 1: the step needs this kind of vehicle
+    uint8_t min_health; // delivered vehicle must be at least this healthy
 } MissionStep;
 
 #define MISSION_PAGES 3

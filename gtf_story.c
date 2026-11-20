@@ -6,12 +6,14 @@
 
 #define SAVE_PATH APP_DATA_PATH("story.sav")
 #define ARRIVE_RADIUS 32
+#define BOAT_ARRIVE_RADIUS 100 // landmarks sit on land, so boats only need to get close
 #define TARGET_SPAWN_RADIUS 140
 
 #define DOWNED_HELI 1
 #define DOWNED_TANK 2
 
 static const char* const WRONG_CAR = "Not in that car!";
+static const char* const TOO_DAMAGED = "Too damaged! Fix it up";
 
 #define GOTO(p, t) {.type = StepGoto, .place = p, .text = t}
 #define DRIVE(p, t) {.type = StepGoto, .place = p, .text = t, .need_car = true}
@@ -213,6 +215,72 @@ const Mission gtf_missions[] = {
         .step_count = 2,
         .reward = 3000,
     },
+
+    // Chapter 3: Spree Motors.
+    {
+        .title = "New Business",
+        .start = "Fernsehturm",
+        .pages = {"CHAPTER 3\n\nSpree Motors.",
+                  "Kai and Dario open an\nexport garage in Moabit.\nBuyers abroad pay well\nfor good cars.",
+                  "First order: anything\nRare or better. Keep it\nin one piece."},
+        .steps = {{.type = StepStealCar, .text = "Steal a Rare car+", .value = 2},
+                  {.type = StepGoto, .place = "Moabit", .text = "Deliver it to Moabit", .need_car = true, .value = 2, .min_health = 60}},
+        .step_count = 2,
+        .reward = 800,
+    },
+    {
+        .title = "Night Falcon",
+        .start = "Moabit",
+        .pages = {"A collector wants a\nNachtfalke. One is\nparked outside the\nKaDeWe right now.",
+                  "Bring it to the\nHauptbahnhof in two\nminutes. Keep the paint\nnice: 80% or better."},
+        .steps = {{.type = StepStealModel, .place = "KaDeWe", .text = "Steal the Nachtfalke", .value = GTF_MODEL_NACHTFALKE},
+                  {.type = StepGoto, .place = "Hauptbahnhof", .text = "Deliver it, 80%+ shape", .time_limit = 120, .set_wanted = 2, .need_car = true, .value = 3, .min_health = 80}},
+        .step_count = 2,
+        .reward = 1200,
+    },
+    {
+        .title = "Water Route",
+        .start = "Strandbad Wannsee",
+        .pages = {"The next buyer only\ntrusts the water. A\nHavel Jet is moored\nby the beach.",
+                  "Meet his yacht off the\nPfaueninsel. The river\npolice have a chopper\nup today."},
+        .steps = {{.type = StepStealModel, .place = "Strandbad Wannsee", .text = "Take the Havel Jet", .value = GTF_MODEL_HAVEL_JET},
+                  {.type = StepGoto, .place = "Pfaueninsel", .text = "Meet off the Pfaueninsel", .set_wanted = 4, .vehicle = GTF_KIND_BOAT + 1},
+                  {.type = StepLoseCops, .text = "Lose the cops", .set_wanted = 2}},
+        .step_count = 3,
+        .reward = 1200,
+    },
+    {
+        .title = "Shortcut",
+        .start = "Brandenburger Tor",
+        .pages = {"Dario bets you can't\nbeat his time across\nthe Tiergarten.",
+                  "A Kiezrad 125 is parked\nat the gate. Bikes ride\nthrough the park. Go!"},
+        .steps = {{.type = StepStealModel, .place = "Brandenburger Tor", .text = "Grab the Kiezrad 125", .value = GTF_MODEL_KIEZRAD_125},
+                  {.type = StepGoto, .place = "Siegessaeule", .text = "Race to the Siegessaeule", .time_limit = 35, .vehicle = GTF_KIND_BIKE + 1},
+                  {.type = StepGoto, .place = "Zoologischer Garten", .text = "On to the Zoo!", .time_limit = 30, .vehicle = GTF_KIND_BIKE + 1}},
+        .step_count = 3,
+        .reward = 900,
+    },
+    {
+        .title = "The Collector",
+        .start = "Zoologischer Garten",
+        .pages = {"The collector paid for\nthe Nachtfalke in fake\nnotes. He hides at\nSchloss Charlottenburg.",
+                  "Dario: \"Him and his\ntwo bodyguards. Take\nthis SMG.\""},
+        .steps = {{.type = StepKill, .place = "Schloss Charlottenburg", .text = "Take out all three", .value = 3}},
+        .step_count = 1,
+        .reward = 1500,
+        .weapon = WeaponSMG,
+        .ammo = 90,
+    },
+    {
+        .title = "Export Empire",
+        .start = "Schloss Charlottenburg",
+        .pages = {"The big one: a buyer\nwants a Hyperion. One\nis parked at Potsdamer\nPlatz.",
+                  "Get it to the cargo\nplanes at BER, at least\nhalf intact. All of\nBerlin will chase you."},
+        .steps = {{.type = StepStealModel, .place = "Potsdamer Platz", .text = "Steal the Hyperion", .value = GTF_MODEL_HYPERION},
+                  {.type = StepGoto, .place = "BER Terminal 1", .text = "Deliver it to BER", .set_wanted = 5, .need_car = true, .value = 4, .min_health = 50}},
+        .step_count = 2,
+        .reward = 5000,
+    },
 };
 
 const uint8_t gtf_mission_count = sizeof(gtf_missions) / sizeof(gtf_missions[0]);
@@ -263,6 +331,7 @@ static void begin_step(GTFGame* game) {
     game->story.target_spawned = false;
     game->story.kills = 0;
     game->story.downed = 0;
+    game->story.target_car = -1;
     if(s->set_wanted) gtf_set_wanted(game, s->set_wanted);
     gtf_show_message(game, s->text);
 }
@@ -361,6 +430,13 @@ bool gtf_story_target(GTFGame* game, float* x, float* y) {
         *x = game->tank.x;
         *y = game->tank.y;
         return true;
+    case StepStealModel:
+        if(game->story.target_car >= 0 && game->cars[game->story.target_car].active) {
+            *x = game->cars[game->story.target_car].x;
+            *y = game->cars[game->story.target_car].y;
+            return true;
+        }
+        break;
     case StepKill:
         if(game->story.target_spawned) {
             for(int i = 0; i < MAX_NPCS; i++) {
@@ -383,9 +459,18 @@ bool gtf_story_target(GTFGame* game, float* x, float* y) {
     return shop_hint(s, game, x, y);
 }
 
-static bool car_good_enough(GTFGame* game, uint8_t min_rarity) {
+static bool car_good_enough(GTFGame* game, const MissionStep* s) {
     Player* p = &game->player;
-    return p->in_car && gtf_car_models[game->cars[p->car_index].type].rarity >= min_rarity;
+    if(!p->in_car) return false;
+    const Car* car = &game->cars[p->car_index];
+    const GTFCarModel* m = &gtf_car_models[car->type];
+    if(s->vehicle && m->kind != s->vehicle - 1) return false;
+    if(s->type == StepStealModel) return car->type == s->value;
+    return m->rarity >= s->value;
+}
+
+static bool healthy_enough(GTFGame* game, const MissionStep* s) {
+    return !s->min_health || game->cars[game->player.car_index].health >= s->min_health;
 }
 
 void gtf_story_tick(GTFGame* game) {
@@ -405,17 +490,29 @@ void gtf_story_tick(GTFGame* game) {
 
     float tx = 0, ty = 0;
     if(s->place) gtf_place_xy(s->place, &tx, &ty);
-    bool near = s->place && gtf_dist_sq(p->x, p->y, tx, ty) < ARRIVE_RADIUS * ARRIVE_RADIUS;
+    float radius = s->vehicle == GTF_KIND_BOAT + 1 ? BOAT_ARRIVE_RADIUS : ARRIVE_RADIUS;
+    bool near = s->place && gtf_dist_sq(p->x, p->y, tx, ty) < radius * radius;
+    bool needs_vehicle = s->need_car || s->vehicle;
 
     switch(s->type) {
     case StepGoto:
-        if(near && (!s->need_car || car_good_enough(game, s->value))) complete_step(game);
-        if(near && s->need_car && p->in_car && !car_good_enough(game, s->value) && game->message != WRONG_CAR) {
+        if(!near) break;
+        if(!needs_vehicle || (car_good_enough(game, s) && healthy_enough(game, s))) {
+            complete_step(game);
+        } else if(p->in_car && car_good_enough(game, s)) {
+            if(game->message != TOO_DAMAGED) gtf_show_message(game, TOO_DAMAGED);
+        } else if(game->message != WRONG_CAR) {
             gtf_show_message(game, WRONG_CAR);
         }
         break;
     case StepStealCar:
-        if(car_good_enough(game, s->value)) complete_step(game);
+        if(car_good_enough(game, s)) complete_step(game);
+        break;
+    case StepStealModel:
+        if(game->story.target_car < 0 && gtf_dist_sq(p->x, p->y, tx, ty) < TARGET_SPAWN_RADIUS * TARGET_SPAWN_RADIUS) {
+            game->story.target_car = (int8_t)gtf_spawn_parked_car(game, s->value, tx, ty);
+        }
+        if(car_good_enough(game, s)) complete_step(game);
         break;
     case StepLoseCops:
         if(p->wanted_level == 0) complete_step(game);

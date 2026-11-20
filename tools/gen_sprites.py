@@ -787,6 +787,9 @@ def write_car_table(root):
         f.write(f"#define GTF_DEALER_COUNT {len(dealer)}\n")
         for k, kind in enumerate(KINDS):
             f.write(f"#define GTF_KIND_{kind.upper()} {k}\n")
+        for i, v in enumerate(VEHICLES):
+            macro = "".join(ch if ch.isalnum() else "_" for ch in v[0].upper())
+            f.write(f"#define GTF_MODEL_{macro} {i}\n")
         f.write("\ntypedef struct {\n    const char* name;\n    uint32_t price;\n    float top_speed;\n"
                 "    float accel;\n    uint16_t weight; // spawn weight x100\n    uint8_t rarity;\n"
                 "    uint8_t kind;\n} GTFCarModel;\n\n")

@@ -143,6 +143,7 @@ typedef struct {
     int8_t health; // 100 new, smoking below 40, burning at 0
     uint8_t fire; // ticks until a burning car explodes
     uint8_t bump; // ticks an AI car waits after being hit
+    bool reserved; // a mission car: traffic leaves it alone
 } Car;
 
 typedef enum {
@@ -240,6 +241,7 @@ typedef struct {
     bool target_spawned;
     uint8_t kills;
     uint8_t downed; // helicopter and tank destroyed during the current step
+    int8_t target_car; // car spawned for the current step, or -1
     const char* fail_reason;
     int reward;
 } Story;
@@ -249,6 +251,10 @@ typedef enum {
     JobTaxi,
     JobDelivery,
     JobVigilante,
+    JobExport,
+    JobRace,
+    JobGetaway,
+    JobSmuggle,
     JOB_COUNT,
 } JobType;
 
@@ -261,6 +267,11 @@ typedef struct {
     float trip; // length of the current trip, for the fare
     const char* dest;
     int earned;
+    uint8_t want_rarity; // car export: minimum rarity the buyer accepts
+    uint8_t checkpoint; // street race
+    uint8_t checkpoints;
+    uint8_t water; // smuggling: the water body being worked
+    bool warned;
 } Job;
 
 typedef enum {
@@ -377,6 +388,8 @@ void gtf_smoke(GTFGame* game, float x, float y);
 void gtf_panic(GTFGame* game, float x, float y);
 int gtf_rand_range(int lo, int hi);
 int gtf_spawn_npc(GTFGame* game, float x, float y, int radius, NpcRole role);
+int gtf_spawn_parked_car(GTFGame* game, uint8_t model, float x, float y);
+void gtf_hand_over_car(GTFGame* game);
 void gtf_damage_car(GTFGame* game, int index, int amount);
 void gtf_enemy_shot(GTFGame* game, float x, float y);
 bool gtf_vehicle_can_enter(uint8_t kind, TileType t);

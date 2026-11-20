@@ -16,6 +16,7 @@
 #define GTF_SHOP_COUNT 94
 #define GTF_HOUSE_COUNT 100
 #define GTF_PACKAGE_COUNT 50
+#define GTF_PIER_COUNT 86
 #define GTF_OVERVIEW_W 208
 #define GTF_OVERVIEW_H 172
 #define GTF_OVERVIEW_SCALE 8
@@ -50,4 +51,11 @@ extern const GTFSpot gtf_plane_spots[GTF_PLANE_COUNT];
 extern const GTFShop gtf_shops[GTF_SHOP_COUNT];
 extern const GTFHouse gtf_houses[GTF_HOUSE_COUNT];
 extern const GTFSpot gtf_packages[GTF_PACKAGE_COUNT];
+typedef struct {
+    uint16_t tx, ty;
+    uint8_t water; // connected water body
+    const char* name;
+} GTFPier;
+
+extern const GTFPier gtf_piers[GTF_PIER_COUNT];
 extern const uint8_t gtf_overview[];

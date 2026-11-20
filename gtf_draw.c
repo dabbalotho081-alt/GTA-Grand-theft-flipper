@@ -811,7 +811,7 @@ static void draw_story_screen(Canvas* canvas, GTFGame* game) {
         canvas_set_font(canvas, FontSecondary);
         draw_lines(
             canvas, 3, 22,
-            "Kai and Dario watch the\ncity lights from the\nFernsehturm. Berlin is\ntheirs now.",
+            "The Hyperion is loaded\nonto a cargo jet. Spree\nMotors is the biggest\nname in Berlin.",
             9);
         canvas_draw_str_aligned(canvas, 126, 63, AlignRight, AlignBottom, "Thanks for playing GTF");
         break;
@@ -1307,10 +1307,13 @@ static void draw_jobs(Canvas* canvas, GTFGame* game) {
     char buf[40];
     header(canvas, "Odd Jobs", game->job.type != JobNone ? "on duty" : NULL);
     int rows = (JOB_COUNT - 1) + (game->job.type != JobNone ? 1 : 0);
-    for(int i = 0; i < rows; i++) {
-        int y = 13 + i * 10;
+    int first = game->jobs_sel > 3 ? game->jobs_sel - 3 : 0;
+    if(first > 0) draw_arrow(canvas, 121, 14, DirUp, 2);
+    if(first + 4 < rows) draw_arrow(canvas, 121, 51, DirDown, 2);
+    for(int i = first; i < rows && i < first + 4; i++) {
+        int y = 13 + (i - first) * 10;
         bool sel = i == game->jobs_sel;
-        if(sel) canvas_draw_rbox(canvas, 1, y, 126, 10, 2);
+        if(sel) canvas_draw_rbox(canvas, 1, y, 116, 10, 2);
         canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
         if(i < JOB_COUNT - 1) {
             JobType t = (JobType)(i + 1);
@@ -1323,7 +1326,7 @@ static void draw_jobs(Canvas* canvas, GTFGame* game) {
     }
     canvas_draw_line(canvas, 0, 54, SCREEN_W - 1, 54);
     const char* hint = game->jobs_note;
-    if(!hint) hint = game->jobs_sel < JOB_COUNT - 1 ? gtf_job_needs((JobType)(game->jobs_sel + 1)) : "Stop working and keep the cash";
+    if(!hint) hint = game->jobs_sel < JOB_COUNT - 1 ? gtf_job_needs((JobType)(game->jobs_sel + 1)) : "Stop and keep the cash";
     canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, hint);
 }
 
