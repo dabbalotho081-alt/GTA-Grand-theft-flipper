@@ -2,6 +2,7 @@
 #include "gtf_map.h"
 #include "gtf_sprites.h"
 #include "gtf_story.h"
+#include "gtf_music.h"
 
 _Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
 
@@ -626,8 +627,21 @@ static void draw_loading(Canvas* canvas, GTFGame* game) {
     canvas_set_font(canvas, FontPrimary);
     canvas_draw_str_aligned(canvas, 64, 32, AlignCenter, AlignTop, "LOADING BERLIN");
     canvas_draw_rframe(canvas, 14, 42, 100, 6, 2);
-    int fill = game->loading_ticks * 96 / LOADING_TICKS;
+    uint32_t elapsed = furi_get_tick() - game->loading_start;
+    if(elapsed > game->loading_ms) elapsed = game->loading_ms;
+    int fill = game->loading_ms ? (int)(elapsed * 96 / game->loading_ms) : 96;
     canvas_draw_box(canvas, 16, 44, fill, 2);
+    if(gtf_music_playing()) {
+        // Bouncing eighth note while the theme plays.
+        int bob = (int)((elapsed / 250) % 2);
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_rbox(canvas, 0, 0, 14, 12, 2);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_rframe(canvas, 0, 0, 14, 12, 2);
+        canvas_draw_disc(canvas, 5, 8 - bob, 2);
+        canvas_draw_line(canvas, 7, 2 - bob, 7, 8 - bob);
+        canvas_draw_line(canvas, 7, 2 - bob, 10, 4 - bob);
+    }
     canvas_set_font(canvas, FontSecondary);
     draw_lines(canvas, 2, 56, TIPS[game->tip % (sizeof(TIPS) / sizeof(TIPS[0]))], 8);
     canvas_set_color(canvas, ColorWhite);

@@ -96,7 +96,9 @@ Pedestrians react to what they see and hear. They run away, with a "!" over thei
 
 The helicopter can be shot down with 6 hits and the tank with 12.
 
-The game opens with a loading screen with tips, which you can skip with OK.
+The game opens with a loading screen that shows tips and plays an original 12-second chiptune theme on
+the Flipper's speaker ([preview](docs/loading_theme.wav)). Any button skips it and stops the music.
+In silent (stealth) mode the theme doesn't play and the screen lasts 3.5 seconds.
 
 ## Graphics
 
@@ -163,6 +165,7 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── gtf.h                  # Game structs and constants
 ├── gtf_game.c             # Game logic, AI, physics
 ├── gtf_story.c/.h         # Story missions, briefings, save file
+├── gtf_music.c/.h         # Loading-screen theme on the speaker
 ├── gtf_draw.c             # Rendering (map, sprites, HUD)
 ├── gtf_map.c/.h           # Streams map chunks from the SD card
 ├── gtf_map_data.c/.h      # Generated landmarks, districts, pickups, planes

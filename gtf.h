@@ -45,7 +45,7 @@
 #define WANTED_DECAY_TICKS 300
 #define WEAPON_RESPAWN_TICKS 600
 #define DESPAWN_DISTANCE 200
-#define LOADING_TICKS 70
+#define LOADING_SILENT_MS 3500
 
 typedef enum {
     GameStateLoading,
@@ -214,6 +214,8 @@ typedef struct {
     uint8_t shake;
     uint32_t tick;
     uint16_t loading_ticks;
+    uint32_t loading_start;
+    uint32_t loading_ms;
     uint8_t tip;
     uint8_t keys_held;
     Direction last_key_dir;
@@ -224,6 +226,7 @@ typedef struct {
 } GTFGame;
 
 void gtf_game_init(GTFGame* game);
+void gtf_loading_begin(GTFGame* game);
 void gtf_game_tick(GTFGame* game);
 void gtf_game_handle_input(GTFGame* game, InputEvent* input);
 void gtf_game_draw(GTFGame* game, Canvas* canvas);

@@ -1,6 +1,7 @@
 #include "gtf.h"
 #include "gtf_map.h"
 #include "gtf_story.h"
+#include "gtf_music.h"
 
 static uint32_t rand_seed = 42;
 
@@ -285,6 +286,12 @@ void gtf_game_init(GTFGame* game) {
     game->running = true;
     game->state = GameStateLoading;
     game->tip = (uint8_t)(furi_get_tick() % 7);
+}
+
+void gtf_loading_begin(GTFGame* game) {
+    gtf_music_start();
+    game->loading_start = furi_get_tick();
+    game->loading_ms = gtf_music_playing() ? gtf_music_length_ms() : LOADING_SILENT_MS;
 }
 
 void gtf_reset_world(GTFGame* game, float x, float y) {
@@ -996,10 +1003,14 @@ void gtf_game_tick(GTFGame* game) {
 
     if(game->state == GameStateLoading) {
         // Warm up the chunks around the start while the loading screen runs.
-        if(game->loading_ticks == 1) {
+        if(++game->loading_ticks == 2) {
             gtf_map_focus(GTF_START_TX * TILE_SIZE, GTF_START_TY * TILE_SIZE);
         }
-        if(++game->loading_ticks >= LOADING_TICKS) game->state = GameStateTitle;
+        gtf_music_update();
+        if(furi_get_tick() - game->loading_start >= game->loading_ms) {
+            gtf_music_stop();
+            game->state = GameStateTitle;
+        }
         return;
     }
     if(game->state != GameStatePlaying) return;
@@ -1150,7 +1161,10 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
         if(ok || back) game->running = false;
         return;
     case GameStateLoading:
-        if(press) game->state = GameStateTitle;
+        if(press) {
+            gtf_music_stop();
+            game->state = GameStateTitle;
+        }
         return;
     case GameStateTitle:
         if(back) game->running = false;
