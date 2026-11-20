@@ -1,0 +1,13 @@
+App(
+    appid="gtf",
+    name="GTF",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="gtf_app",
+    stack_size=4 * 1024,
+    fap_category="Games",
+    fap_icon="images/gtf_10px.png",
+    fap_icon_assets="images",
+    fap_author="GTF Team",
+    fap_version="1.0",
+    fap_description="Grand Theft Flipper - GTA 2 style top-down crime game",
+)
