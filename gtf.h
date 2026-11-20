@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "gtf_map_data.h"
+#include "gtf_cars.h"
 
 #define SCREEN_W 128
 #define SCREEN_H 64
@@ -26,12 +27,10 @@
 #define MAX_CARS 8
 #define MAX_BULLETS 12
 #define MAX_PARTICLES 24
-#define GTF_CAR_TYPES 4
+#define GTF_CAR_TYPES GTF_CAR_MODEL_COUNT
 #define MAX_GARAGE 6
 
 #define PLAYER_WALK_SPEED 1.0f
-#define CAR_MAX_SPEED 3.0f
-#define CAR_ACCEL 0.2f
 #define CAR_BRAKE 0.4f
 #define CAR_FRICTION 0.05f
 #define COP_FOOT_SPEED 0.8f
@@ -64,6 +63,7 @@ typedef enum {
     GameStateMap,
     GameStateRealty,
     GameStateHouse,
+    GameStateDealer,
 } GameState;
 
 typedef enum {
@@ -266,6 +266,8 @@ typedef struct {
     int house_inside;
     uint8_t house_sel;
     const char* house_note;
+    int dealer_sel;
+    const char* dealer_note;
     int menu_selection;
     bool has_game;
     bool running;
@@ -286,8 +288,7 @@ static inline bool gtf_armed(const Player* p) {
 // Shared helpers used by story mode and shops.
 void gtf_hurt_player(GTFGame* game, int damage);
 bool gtf_spawn_player_car(GTFGame* game, uint8_t type, float x, float y);
-extern const float gtf_car_top_speed[GTF_CAR_TYPES];
-extern const char* const gtf_car_names[GTF_CAR_TYPES];
+
 void gtf_smoke(GTFGame* game, float x, float y);
 void gtf_reset_world(GTFGame* game, float x, float y);
 void gtf_place_xy(const char* name, float* x, float* y);

@@ -4,7 +4,8 @@
 #include <storage/storage.h>
 
 #define SAVE_PATH APP_DATA_PATH("property.sav")
-#define SAVE_MAGIC 0x50524f50u
+#define SAVE_MAGIC 0x50524f32u
+#define SAVE_MAGIC_V1 0x50524f50u
 #define ENTER_RADIUS 7
 #define LEAVE_RADIUS 14
 
@@ -80,12 +81,23 @@ void gtf_property_load(GTFGame* game) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
     File* file = storage_file_alloc(storage);
     if(storage_file_open(file, SAVE_PATH, FSAM_READ, FSOM_OPEN_EXISTING)) {
-        ok = storage_file_read(file, &s, sizeof(s)) == sizeof(s) && s.magic == SAVE_MAGIC;
+        ok = storage_file_read(file, &s, sizeof(s)) == sizeof(s) &&
+             (s.magic == SAVE_MAGIC || s.magic == SAVE_MAGIC_V1);
     }
     storage_file_close(file);
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
     if(!ok) return;
+    if(s.magic == SAVE_MAGIC_V1) {
+        // The first version had four models: sedan, coupe, van, sports.
+        static const uint8_t UPGRADE[4] = {5, 8, 6, 15};
+        for(int i = 0; i < GTF_HOUSE_COUNT; i++) {
+            for(int k = 0; k < MAX_GARAGE; k++) {
+                uint8_t c = s.garage[i][k];
+                s.garage[i][k] = (c >= 1 && c <= 4) ? UPGRADE[c - 1] + 1 : 0;
+            }
+        }
+    }
     memcpy(game->house_owned, s.owned, sizeof(s.owned));
     memcpy(game->garage, s.garage, sizeof(s.garage));
 }

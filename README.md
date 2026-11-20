@@ -117,18 +117,48 @@ filled. You can sell a house back for 75% of its price, but any cars inside are 
 - **Take a car out:** walk into your house and pick it from the garage list. Your own cars don't raise
   your wanted level.
 - **Save:** the house menu has a Save game option (Classic mode), and you continue from there.
-- **Buy a car:** the **Autohaus** (8 dealers) sells a coupe, sedan, van and sports car. Bought cars
-  go to the nearest of your houses with a free spot, so you need a house first.
+- **Buy a car:** the **Autohaus** (8 dealers) has a showroom with all 25 models. Up/Down browses,
+  and each car shows a large preview, its top speed and acceleration, its rarity, its price and how
+  many you own. Bought cars go to the nearest of your houses with a free spot, so you need a house first.
 
-| Car | Price | Top speed |
-|-----|-------|-----------|
-| Coupe | $3,000 | 148 km/h |
-| Sedan | $4,000 | 135 km/h |
-| Van | $6,000 | 112 km/h |
-| Sports car | $30,000 | 188 km/h |
+### Cars
 
-Street cars come in the same four models with the same speeds. Houses and garages are saved to the
-SD card, and the city map has a Houses filter.
+There are 25 civilian car models on the road, and every one of them can be bought. Better cars are
+rarer in traffic: each common model makes up about 8.6% of the cars you see, and the legendary
+Hyperion only about 0.08% (roughly 1 in 1,250). Police cars are separate and not for sale.
+
+| # | Car | Price | Top speed | Rarity |
+|---|-----|-------|-----------|--------|
+| 1 | Kiezflitzer | $1,500 | 103 km/h | Common |
+| 2 | Rostlaube | $2,000 | 108 km/h | Common |
+| 3 | Stadtfloh | $2,500 | 112 km/h | Common |
+| 4 | Kombi 90 | $3,500 | 117 km/h | Common |
+| 5 | Pendler | $4,000 | 125 km/h | Common |
+| 6 | Familia | $5,000 | 135 km/h | Common |
+| 7 | Lieferblitz | $6,000 | 112 km/h | Common |
+| 8 | Bauhof | $7,500 | 121 km/h | Common |
+| 9 | Spree Coupe | $8,000 | 144 km/h | Common |
+| 10 | Allwetter | $12,000 | 130 km/h | Uncommon |
+| 11 | Kombi GT | $15,000 | 148 km/h | Uncommon |
+| 12 | Havel Cabrio | $18,000 | 148 km/h | Uncommon |
+| 13 | Direktor | $22,000 | 148 km/h | Uncommon |
+| 14 | Gelaende X | $28,000 | 148 km/h | Uncommon |
+| 15 | Ostblitz | $35,000 | 166 km/h | Rare |
+| 16 | Tempelhof RS | $45,000 | 175 km/h | Rare |
+| 17 | Kudamm Cabrio | $60,000 | 166 km/h | Rare |
+| 18 | Stretch | $80,000 | 139 km/h | Rare |
+| 19 | Autobahn S | $95,000 | 184 km/h | Rare |
+| 20 | Donnerkeil | $120,000 | 189 km/h | Very rare |
+| 21 | Nachtfalke | $180,000 | 198 km/h | Very rare |
+| 22 | Weisser Blitz | $250,000 | 202 km/h | Very rare |
+| 23 | Kaiserlimo | $320,000 | 157 km/h | Very rare |
+| 24 | Mauerbrecher | $450,000 | 211 km/h | Legendary |
+| 25 | Hyperion | $900,000 | 225 km/h | Legendary |
+
+Each model has its own body (microcar, compact, hatchback, sedan, estate, coupe, van, pickup, SUV,
+sports car, muscle car, cabrio, limo, supercar or hypercar) and paint (dark, light or racing stripe),
+so you can tell them apart in traffic. Getting into a car shows its name. Houses and garages are
+saved to the SD card, and the city map has a Houses filter.
 
 ### Weapons
 
@@ -187,6 +217,7 @@ The Flipper's screen is 128 x 64 pixels in black and white, so the game gets its
 - **Title screen** with a Berlin skyline, including the Brandenburger Tor and the Fernsehturm
 
 Sprites are written as ASCII art in `tools/gen_sprites.py`, which generates `gtf_sprites.h`.
+The same script holds the list of car models and generates `gtf_cars.c`.
 
 ![Screenshots](docs/screenshots.png)
 
@@ -195,6 +226,8 @@ Sprites are written as ASCII art in `tools/gen_sprites.py`, which generates `gtf
 ![Shops, weapons and the city map](docs/shops.png)
 
 ![Houses, garages and the car dealer](docs/property.png)
+
+![All 25 car models](docs/cars.png)
 
 ## Building
 
@@ -244,6 +277,7 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── gtf_story.c/.h         # Story missions, briefings, save file
 ├── gtf_shops.c/.h         # Shops, respray, hospitals, police, safehouse saves
 ├── gtf_property.c/.h      # Houses, garages, estate agents, car deliveries
+├── gtf_cars.c/.h          # Generated table of the 25 car models
 ├── gtf_music.c/.h         # Loading-screen theme on the speaker
 ├── gtf_draw.c             # Rendering (map, sprites, HUD)
 ├── gtf_map.c/.h           # Streams map chunks from the SD card

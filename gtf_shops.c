@@ -27,14 +27,6 @@ static const ShopItem FOOD_ITEMS[] = {
     {"Mate soda", 20, ItemHeal, 10},
 };
 
-// Car types: 0 sedan, 1 coupe, 2 van, 3 sports (see tools/gen_sprites.py).
-static const ShopItem DEALER_ITEMS[] = {
-    {"Coupe", 3000, ItemCar, 1},
-    {"Sedan", 4000, ItemCar, 0},
-    {"Van", 6000, ItemCar, 2},
-    {"Sports car", 30000, ItemCar, 3},
-};
-
 static const ShopItem HOSPITAL_ITEMS[] = {
     {"Full treatment", 200, ItemHeal, 100},
 };
@@ -65,9 +57,6 @@ int gtf_shop_items(ShopType type, const ShopItem** items) {
     case ShopHospital:
         *items = HOSPITAL_ITEMS;
         return 1;
-    case ShopDealer:
-        *items = DEALER_ITEMS;
-        return sizeof(DEALER_ITEMS) / sizeof(DEALER_ITEMS[0]);
     default:
         *items = NULL;
         return 0;
@@ -92,7 +81,6 @@ static void respray(GTFGame* game) {
     p->money -= RESPRAY_PRICE;
     gtf_set_wanted(game, 0);
     Car* car = &game->cars[p->car_index];
-    car->type = (uint8_t)((car->type + 1) % GTF_CAR_TYPES);
     gtf_smoke(game, car->x, car->y);
     gtf_show_message(game, "New paint! -$500");
 }
@@ -115,6 +103,13 @@ static void enter_shop(GTFGame* game, int i) {
         return;
     case ShopRealty:
         if(!p->in_car) gtf_realty_open(game);
+        return;
+    case ShopDealer:
+        if(p->in_car) return;
+        game->dealer_note = NULL;
+        game->keys_held = 0;
+        game->ok_held = false;
+        game->state = GameStateDealer;
         return;
     case ShopPolice:
         if(p->in_car) return;
@@ -193,10 +188,6 @@ void gtf_shop_buy(GTFGame* game) {
         p->health += it->value;
         if(p->health > 100) p->health = 100;
         break;
-    case ItemCar:
-        p->money -= it->price;
-        if(!gtf_deliver_car(game, it->value, &game->shop_note)) p->money += it->price;
-        return;
     }
     p->money -= it->price;
     game->shop_note = "Thanks!";
@@ -289,4 +280,16 @@ void gtf_shops_settle(GTFGame* game) {
             return;
         }
     }
+}
+
+// Buys the selected model and has it delivered to a free garage spot.
+void gtf_dealer_buy(GTFGame* game) {
+    const GTFCarModel* m = &gtf_car_models[game->dealer_sel];
+    Player* p = &game->player;
+    if(p->money < (int)m->price) {
+        game->dealer_note = "Not enough money";
+        return;
+    }
+    p->money -= (int)m->price;
+    if(!gtf_deliver_car(game, (uint8_t)game->dealer_sel, &game->dealer_note)) p->money += (int)m->price;
 }

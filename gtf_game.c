@@ -16,10 +16,6 @@ static int rand_range(int lo, int hi) {
     return lo + (int)(gtf_rand() % (uint32_t)(hi - lo + 1));
 }
 
-// Car types follow tools/gen_sprites.py: sedan, coupe, van, sports.
-const float gtf_car_top_speed[GTF_CAR_TYPES] = {3.0f, 3.3f, 2.5f, 4.2f};
-const char* const gtf_car_names[GTF_CAR_TYPES] = {"Sedan", "Coupe", "Van", "Sports car"};
-
 static const int DIR_DX[] = {0, 0, -1, 1};
 static const int DIR_DY[] = {-1, 1, 0, 0};
 
@@ -231,6 +227,20 @@ static void chase(
     }
 }
 
+// Traffic picks models by spawn weight, so the best cars are the rarest.
+static uint8_t random_model(void) {
+    static uint32_t total = 0;
+    if(!total) {
+        for(int i = 0; i < GTF_CAR_TYPES; i++) total += gtf_car_models[i].weight;
+    }
+    uint32_t r = ((gtf_rand() << 15) | gtf_rand()) % total;
+    for(int i = 0; i < GTF_CAR_TYPES; i++) {
+        if(r < gtf_car_models[i].weight) return (uint8_t)i;
+        r -= gtf_car_models[i].weight;
+    }
+    return 0;
+}
+
 static void place_car(GTFGame* game, Car* car, bool offscreen) {
     float x, y;
     if(!find_spot(game->player.x, game->player.y, 160, offscreen, is_car_lane, &x, &y)) {
@@ -243,7 +253,7 @@ static void place_car(GTFGame* game, Car* car, bool offscreen) {
     car->occupied = false;
     car->speed = (float)rand_range(1, 2);
     car->dir = (Direction)rand_range(0, 3);
-    car->type = (uint8_t)rand_range(0, GTF_CAR_TYPES - 1);
+    car->type = random_model();
     car->owned = false;
 }
 
@@ -920,6 +930,7 @@ static void enter_car(GTFGame* game, int index) {
     p->x = car->x;
     p->y = car->y;
     car->occupied = true;
+    gtf_show_message(game, gtf_car_models[car->type].name);
     if(car->owned) return;
     p->money += 50;
     if(p->wanted_level < 1) bump_wanted(game, 1);
@@ -1082,7 +1093,7 @@ static void update_player(GTFGame* game) {
     if(key < 0) {
         p->car_speed -= CAR_FRICTION;
     } else if((Direction)key == p->dir) {
-        p->car_speed += CAR_ACCEL;
+        p->car_speed += gtf_car_models[car->type].accel;
     } else if((Direction)key == opposite(p->dir)) {
         if(p->car_speed > 1.5f && game->tick % 2 == 0) {
             spawn_particle(
@@ -1092,14 +1103,14 @@ static void update_player(GTFGame* game) {
         p->car_speed -= CAR_BRAKE;
         if(p->car_speed <= 0) {
             p->dir = (Direction)key;
-            p->car_speed = CAR_ACCEL;
+            p->car_speed = gtf_car_models[car->type].accel;
         }
     } else {
         p->dir = (Direction)key;
         if(p->car_speed < 1.0f) p->car_speed = 1.0f;
     }
     if(p->car_speed < 0) p->car_speed = 0;
-    float top = gtf_car_top_speed[game->cars[p->car_index].type];
+    float top = gtf_car_models[car->type].top_speed;
     if(p->car_speed > top) p->car_speed = top;
 
     car->dir = p->dir;
@@ -1426,6 +1437,21 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
             game->realty_note = NULL;
         }
         if(ok) gtf_realty_action(game);
+        if(back) {
+            game->keys_held = 0;
+            game->state = GameStatePlaying;
+        }
+        return;
+    }
+    case GameStateDealer: {
+        int step = 0;
+        if(input->key == InputKeyUp || input->key == InputKeyLeft) step = -1;
+        if(input->key == InputKeyDown || input->key == InputKeyRight) step = 1;
+        if(step) {
+            game->dealer_sel = (game->dealer_sel + step + GTF_CAR_TYPES) % GTF_CAR_TYPES;
+            game->dealer_note = NULL;
+        }
+        if(ok) gtf_dealer_buy(game);
         if(back) {
             game->keys_held = 0;
             game->state = GameStatePlaying;

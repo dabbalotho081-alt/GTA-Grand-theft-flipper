@@ -666,7 +666,8 @@ static const char* const TIPS[] = {
     "Tip: safehouses save\nyour money and guns.",
     "Tip: tap Back to switch\nweapons, hold for menu.",
     "Tip: buy a house at Kiez\nImmobilien to park cars.",
-    "Tip: the Autohaus sports\ncar tops 188 km/h.",
+    "Tip: 25 cars to collect.\nThe best are the rarest.",
+    "Tip: spot a Hyperion?\nIt tops 225 km/h.",
 };
 
 static void draw_loading(Canvas* canvas, GTFGame* game) {
@@ -932,7 +933,7 @@ static void draw_house(Canvas* canvas, GTFGame* game) {
         canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
         if(k < h->garage) {
             uint8_t car = game->garage[i][k];
-            snprintf(buf, sizeof(buf), "%d. %s", k + 1, car ? gtf_car_names[car - 1] : "- empty -");
+            snprintf(buf, sizeof(buf), "%d. %s", k + 1, car ? gtf_car_models[car - 1].name : "- empty -");
         } else {
             snprintf(buf, sizeof(buf), "Save game");
         }
@@ -947,6 +948,78 @@ static void draw_house(Canvas* canvas, GTFGame* game) {
         canvas_draw_rframe(canvas, (SCREEN_W - w) / 2, 53, w, 11, 2);
         canvas_draw_str(canvas, (SCREEN_W - w) / 2 + 4, 62, game->house_note);
     }
+}
+
+// Draws one sprite layer at double size.
+static void draw_xbm_2x(Canvas* canvas, int x, int y, int w, int h, const uint8_t* bits) {
+    int row_bytes = (w + 7) / 8;
+    for(int j = 0; j < h; j++) {
+        for(int i = 0; i < w; i++) {
+            if(bits[j * row_bytes + i / 8] & (1 << (i % 8))) canvas_draw_box(canvas, x + i * 2, y + j * 2, 2, 2);
+        }
+    }
+}
+
+static void draw_bar(Canvas* canvas, int x, int y, int w, float value, float max) {
+    canvas_draw_frame(canvas, x, y, w, 5);
+    int fill = (int)((w - 2) * value / max);
+    if(fill > w - 2) fill = w - 2;
+    canvas_draw_box(canvas, x + 1, y + 1, fill, 3);
+}
+
+static void draw_dealer(Canvas* canvas, GTFGame* game) {
+    int i = game->dealer_sel;
+    const GTFCarModel* m = &gtf_car_models[i];
+    char buf[32];
+
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, 0, 0, SCREEN_W, 11);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str(canvas, 2, 9, "Autohaus");
+    canvas_set_font(canvas, FontSecondary);
+    gtf_format_money(buf, sizeof(buf), (uint32_t)(game->player.money > 0 ? game->player.money : 0));
+    canvas_draw_str_aligned(canvas, 126, 9, AlignRight, AlignBottom, buf);
+    canvas_set_color(canvas, ColorBlack);
+
+    // Showroom: the car side-on at double size, with a turntable line under it.
+    const GTFSprite* s = &spr_cars[i][DirRight];
+    int px = 22 - s->w, py = 30 - s->h;
+    canvas_set_color(canvas, ColorWhite);
+    draw_xbm_2x(canvas, px, py, s->w, s->h, s->mask);
+    canvas_set_color(canvas, ColorBlack);
+    draw_xbm_2x(canvas, px, py, s->w, s->h, s->ink);
+    canvas_draw_line(canvas, 2, 44, 42, 44);
+    snprintf(buf, sizeof(buf), "%d/%d", i + 1, GTF_CAR_TYPES);
+    canvas_draw_str_aligned(canvas, 22, 53, AlignCenter, AlignBottom, buf);
+
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str(canvas, 46, 21, m->name);
+    canvas_set_font(canvas, FontSecondary);
+    snprintf(buf, sizeof(buf), "%d km/h", (int)(m->top_speed * 45));
+    canvas_draw_str(canvas, 46, 30, "Top");
+    draw_bar(canvas, 64, 25, 30, m->top_speed, 5.0f);
+    canvas_draw_str(canvas, 97, 30, buf);
+    canvas_draw_str(canvas, 46, 38, "Acc");
+    draw_bar(canvas, 64, 33, 30, m->accel, 0.38f);
+    canvas_draw_str(canvas, 46, 46, gtf_rarity_names[m->rarity]);
+
+    int owned = 0;
+    for(int h = 0; h < GTF_HOUSE_COUNT; h++) {
+        for(int k = 0; k < MAX_GARAGE; k++) owned += game->garage[h][k] == i + 1;
+    }
+    if(owned) {
+        snprintf(buf, sizeof(buf), "Own %d", owned);
+        canvas_draw_str_aligned(canvas, 126, 46, AlignRight, AlignBottom, buf);
+    }
+    canvas_set_font(canvas, FontPrimary);
+    gtf_format_money(buf, sizeof(buf), m->price);
+    canvas_draw_str(canvas, 46, 54, buf);
+    canvas_set_font(canvas, FontSecondary);
+
+    canvas_draw_line(canvas, 0, 55, SCREEN_W - 1, 55);
+    canvas_draw_str_aligned(
+        canvas, 64, 63, AlignCenter, AlignBottom, game->dealer_note ? game->dealer_note : "OK: buy  Up/Down  Back");
 }
 
 static void draw_shop(Canvas* canvas, GTFGame* game) {
@@ -983,10 +1056,6 @@ static void draw_shop(Canvas* canvas, GTFGame* game) {
             char owned[12];
             snprintf(owned, sizeof(owned), "%d", p->ammo[items[i].value]);
             canvas_draw_str_aligned(canvas, 92, y + 7, AlignRight, AlignBottom, owned);
-        } else if(items[i].kind == ItemCar) {
-            char speed[12];
-            snprintf(speed, sizeof(speed), "%d km/h", (int)(gtf_car_top_speed[items[i].value] * 45));
-            canvas_draw_str_aligned(canvas, 96, y + 7, AlignRight, AlignBottom, speed);
         } else if(items[i].kind == ItemArmor && p->armor > 0) {
             char owned[12];
             snprintf(owned, sizeof(owned), "%d", p->armor);
@@ -1171,6 +1240,9 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         return;
     case GameStateHouse:
         draw_house(canvas, game);
+        return;
+    case GameStateDealer:
+        draw_dealer(canvas, game);
         return;
     case GameStateMenu:
         draw_menu(canvas, game);
