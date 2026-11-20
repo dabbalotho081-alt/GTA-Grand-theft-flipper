@@ -14,6 +14,7 @@ Writes:
 Map data (c) OpenStreetMap contributors, ODbL 1.0.
 """
 import math
+import random
 import os
 import struct
 import sys
@@ -108,7 +109,7 @@ MAX_PLANES = 8
 
 # City services. Each entry is (type, anchor place, lat offset, lon offset); the anchor is a
 # landmark or district above. Hospitals use their own approximate positions.
-SHOP_TYPES = ["gun", "food", "spray", "hospital", "police", "safe"]
+SHOP_TYPES = ["gun", "food", "spray", "hospital", "police", "safe", "realty", "dealer"]
 SHOPS = (
     [("gun", n, 0.002, 0.003) for n in (
         "Wedding", "Friedrichshain", "Neukoelln", "Charlottenburg", "Spandau", "Koepenick",
@@ -133,7 +134,35 @@ SHOPS = (
         "Kreuzberg")]
     + [("safe", n, -0.002, -0.002) for n in (
         "Kreuzberg", "Prenzlauer Berg", "Schoeneberg", "Spandau", "Koepenick")]
+    + [("realty", n, 0.0015, -0.003) for n in (
+        "Unter den Linden", "Kurfuerstendamm", "Kottbusser Tor", "Schoeneberg", "Steglitz",
+        "Spandau", "Koepenick", "Pankow", "Lichtenberg", "Zehlendorf")]
+    + [("dealer", n, -0.004, 0.004) for n in (
+        "Moabit", "Tempelhof", "Marzahn", "Reinickendorf", "Neukoelln", "Charlottenburg",
+        "Treptow", "Schoenefeld")]
 )
+
+# Houses for sale. Location rating per district (1-10) drives the price with the garage size.
+LOCATION = {
+    "Mitte": 10, "Moabit": 5, "Wedding": 4, "Gesundbrunnen": 4, "Prenzlauer Berg": 9,
+    "Friedrichshain": 7, "Kreuzberg": 8, "Neukoelln": 5, "Tempelhof": 5, "Schoeneberg": 7,
+    "Charlottenburg": 9, "Wilmersdorf": 8, "Westend": 8, "Spandau": 4, "Siemensstadt": 3,
+    "Reinickendorf": 4, "Tegel": 4, "Frohnau": 7, "Heiligensee": 6, "Pankow": 6, "Buch": 3,
+    "Weissensee": 5, "Hohenschoenhausen": 3, "Lichtenberg": 4, "Marzahn": 2, "Hellersdorf": 2,
+    "Kaulsdorf": 4, "Mahlsdorf": 4, "Koepenick": 5, "Friedrichshagen": 6, "Mueggelsee": 7,
+    "Mueggelheim": 5, "Treptow": 5, "Adlershof": 4, "Johannisthal": 4, "Gruenau": 5,
+    "Schmoeckwitz": 5, "Rudow": 4, "Britz": 4, "Buckow": 3, "Mariendorf": 4, "Marienfelde": 3,
+    "Lichtenrade": 4, "Steglitz": 6, "Lichterfelde": 6, "Dahlem": 9, "Zehlendorf": 8,
+    "Grunewald": 10, "Wannsee": 9, "Gatow": 5, "Kladow": 6, "Schoenefeld": 2,
+}
+HOUSE_COUNT = 100
+HOUSE_BASE = {1: 2500, 2: 9000, 3: 25000, 4: 60000, 5: 120000, 6: 220000}
+# Garage size odds (1..6 cars) for cheap, middle and upmarket districts.
+GARAGE_ODDS = {
+    "low": [5, 4, 2, 0.5, 0.2, 0.1],
+    "mid": [3, 4, 3, 1, 0.5, 0.3],
+    "high": [1, 2, 3, 3, 2, 2],
+}
 OVERVIEW_SCALE = 8
 
 
@@ -420,12 +449,55 @@ def overview(grid):
     return w, h, bits
 
 
+def house_spots(grid, taken):
+    rng = random.Random(7)
+    centers = {n: tile_of(lat, lon) for n, lat, lon in DISTRICTS}
+    ranked = sorted(LOCATION, key=lambda n: (LOCATION[n], n))
+    counts = {n: 2 for n in LOCATION}
+    for n in ranked[:2 * len(LOCATION) - HOUSE_COUNT]:
+        counts[n] = 1
+    district_index = {n: i for i, (n, _, _) in enumerate(DISTRICTS)}
+    access = (T_ROAD, T_STREET)
+
+    houses = []
+    for name in sorted(LOCATION):
+        for _ in range(counts[name]):
+            cx, cy = centers[name]
+            spot = None
+            for attempt in range(600):
+                r = 30 + attempt // 20
+                x, y = cx + rng.randint(-r, r), cy + rng.randint(-r, r)
+                if not (1 < x < TILES_W - 2 and 1 < y < TILES_H - 2):
+                    continue
+                if grid[y][x] not in (T_FOOT, T_STREET):
+                    continue
+                if not any(grid[y + dy][x + dx] in access for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    continue
+                if any((x - a) ** 2 + (y - b) ** 2 < 36 for a, b in taken):
+                    continue
+                spot = (x, y)
+                break
+            if spot is None:
+                raise ValueError(f"no house spot in {name}")
+            taken.add(spot)
+            loc = LOCATION[name]
+            tier = "high" if loc >= 8 else "mid" if loc >= 5 else "low"
+            garage = rng.choices(range(1, 7), weights=GARAGE_ODDS[tier])[0]
+            price = HOUSE_BASE[garage] * (0.4 + 0.3 * loc) * rng.uniform(0.85, 1.15)
+            price = max(1000, int(round(price / 500.0)) * 500)
+            houses.append((price, spot[0], spot[1], district_index[name], garage, loc))
+    houses.sort()
+    return houses
+
+
 def write_c(grid, root):
     sx, sy = nearest(grid, *tile_of(*START), (T_ROAD, T_STREET, T_FOOT))
     lm = {n: tile_of(lat, lon) for n, lat, lon in LANDMARKS}
     weapons = [nearest(grid, *lm[n], (T_FOOT, T_STREET)) for n in WEAPON_SPOTS]
     plane_spots = planes(grid, *lm[PLANE_NEAR])
-    shops = shop_spots(grid, set(weapons))
+    used = set(weapons)
+    shops = shop_spots(grid, used)
+    houses = house_spots(grid, used | {(x, y) for x, y, _ in shops})
     ow, oh, obits = overview(grid)
 
     with open(os.path.join(root, "gtf_map_data.h"), "w") as f:
@@ -440,9 +512,12 @@ def write_c(grid, root):
         f.write(f"#define GTF_WEAPON_COUNT {len(weapons)}\n")
         f.write(f"#define GTF_PLANE_COUNT {len(plane_spots)}\n")
         f.write(f"#define GTF_SHOP_COUNT {len(shops)}\n")
+        f.write(f"#define GTF_HOUSE_COUNT {len(houses)}\n")
         f.write(f"#define GTF_OVERVIEW_W {ow}\n#define GTF_OVERVIEW_H {oh}\n")
         f.write(f"#define GTF_OVERVIEW_SCALE {OVERVIEW_SCALE}\n\n")
         f.write("typedef struct {\n    uint16_t tx, ty;\n    uint8_t type;\n} GTFShop;\n\n")
+        f.write("typedef struct {\n    uint16_t tx, ty;\n    uint8_t district;\n    uint8_t garage;\n"
+                "    uint8_t location;\n    uint32_t price;\n} GTFHouse;\n\n")
         f.write("typedef struct {\n    uint16_t tx, ty;\n    uint8_t radius;\n    const char* name;\n} GTFPlace;\n\n")
         f.write("typedef struct {\n    uint16_t tx, ty;\n} GTFSpot;\n\n")
         f.write("extern const GTFPlace gtf_landmarks[GTF_LANDMARK_COUNT];\n")
@@ -450,6 +525,7 @@ def write_c(grid, root):
         f.write("extern const GTFSpot gtf_weapon_spots[GTF_WEAPON_COUNT];\n")
         f.write("extern const GTFSpot gtf_plane_spots[GTF_PLANE_COUNT];\n")
         f.write("extern const GTFShop gtf_shops[GTF_SHOP_COUNT];\n")
+        f.write("extern const GTFHouse gtf_houses[GTF_HOUSE_COUNT];\n")
         f.write("extern const uint8_t gtf_overview[];\n")
 
     with open(os.path.join(root, "gtf_map_data.c"), "w") as f:
@@ -466,6 +542,11 @@ def write_c(grid, root):
         f.write("const GTFShop gtf_shops[] = {\n")
         for x, y, t in shops:
             f.write(f"    {{{x}, {y}, {t}}},\n")
+        f.write("};\n\n")
+        f.write("// Sorted from cheapest to most expensive.\n")
+        f.write("const GTFHouse gtf_houses[] = {\n")
+        for price, x, y, d, garage, loc in houses:
+            f.write(f"    {{{x}, {y}, {d}, {garage}, {loc}, {price}}},\n")
         f.write("};\n\n")
         # XBM layout: rows padded to whole bytes, least significant bit first.
         data = []

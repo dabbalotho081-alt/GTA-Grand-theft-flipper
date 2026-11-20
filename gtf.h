@@ -27,6 +27,7 @@
 #define MAX_BULLETS 12
 #define MAX_PARTICLES 24
 #define GTF_CAR_TYPES 4
+#define MAX_GARAGE 6
 
 #define PLAYER_WALK_SPEED 1.0f
 #define CAR_MAX_SPEED 3.0f
@@ -61,6 +62,8 @@ typedef enum {
     GameStateStoryEnd,
     GameStateShop,
     GameStateMap,
+    GameStateRealty,
+    GameStateHouse,
 } GameState;
 
 typedef enum {
@@ -80,6 +83,8 @@ typedef enum {
     ShopHospital,
     ShopPolice,
     ShopSafe,
+    ShopRealty,
+    ShopDealer,
     SHOP_TYPE_COUNT,
 } ShopType;
 
@@ -131,6 +136,7 @@ typedef struct {
     bool occupied;
     float speed;
     uint8_t type;
+    bool owned; // the player's own car: driving it is not a crime
 } Car;
 
 typedef enum {
@@ -250,7 +256,16 @@ typedef struct {
     uint8_t shop_sel;
     const char* shop_note;
     int map_x, map_y;
-    uint8_t map_filter; // 0 shows every shop, otherwise ShopType + 1
+    uint8_t map_filter; // 0 everything, 1..SHOP_TYPE_COUNT one shop type, then houses
+    uint8_t house_owned[(GTF_HOUSE_COUNT + 7) / 8];
+    uint8_t garage[GTF_HOUSE_COUNT][MAX_GARAGE]; // 0 empty, otherwise car type + 1
+    int realty_sel;
+    bool realty_confirm;
+    const char* realty_note;
+    int house_open;
+    int house_inside;
+    uint8_t house_sel;
+    const char* house_note;
     int menu_selection;
     bool has_game;
     bool running;
@@ -270,6 +285,9 @@ static inline bool gtf_armed(const Player* p) {
 
 // Shared helpers used by story mode and shops.
 void gtf_hurt_player(GTFGame* game, int damage);
+bool gtf_spawn_player_car(GTFGame* game, uint8_t type, float x, float y);
+extern const float gtf_car_top_speed[GTF_CAR_TYPES];
+extern const char* const gtf_car_names[GTF_CAR_TYPES];
 void gtf_smoke(GTFGame* game, float x, float y);
 void gtf_reset_world(GTFGame* game, float x, float y);
 void gtf_place_xy(const char* name, float* x, float* y);

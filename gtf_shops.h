@@ -6,6 +6,7 @@ typedef enum {
     ItemWeapon,
     ItemArmor,
     ItemHeal,
+    ItemCar,
 } ItemKind;
 
 typedef struct {
@@ -26,3 +27,4 @@ void gtf_shop_buy(GTFGame* game);
 void gtf_respawn(GTFGame* game, ShopType at);
 bool gtf_classic_load(GTFGame* game);
 void gtf_classic_save(GTFGame* game);
+void gtf_shops_settle(GTFGame* game);

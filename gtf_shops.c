@@ -1,14 +1,16 @@
 #include "gtf_shops.h"
+#include "gtf_property.h"
 
 #include <storage/storage.h>
 
 #define SAVE_PATH APP_DATA_PATH("classic.sav")
-#define SAVE_MAGIC 0x47544631u
+#define SAVE_MAGIC 0x47544632u
 #define ENTER_RADIUS 7
 #define LEAVE_RADIUS 14
 
 static const char* const NAMES[SHOP_TYPE_COUNT] = {
-    "Waffen Kurt", "Imbiss", "Lack & Go", "Hospital", "Polizei", "Safehouse"};
+    "Waffen Kurt", "Imbiss", "Lack & Go", "Hospital", "Polizei", "Safehouse", "Kiez Immobilien",
+    "Autohaus"};
 
 static const ShopItem GUN_ITEMS[] = {
     {"Pistol  +30", 500, ItemWeapon, WeaponPistol},
@@ -25,6 +27,14 @@ static const ShopItem FOOD_ITEMS[] = {
     {"Mate soda", 20, ItemHeal, 10},
 };
 
+// Car types: 0 sedan, 1 coupe, 2 van, 3 sports (see tools/gen_sprites.py).
+static const ShopItem DEALER_ITEMS[] = {
+    {"Coupe", 3000, ItemCar, 1},
+    {"Sedan", 4000, ItemCar, 0},
+    {"Van", 6000, ItemCar, 2},
+    {"Sports car", 30000, ItemCar, 3},
+};
+
 static const ShopItem HOSPITAL_ITEMS[] = {
     {"Full treatment", 200, ItemHeal, 100},
 };
@@ -37,7 +47,7 @@ typedef struct {
     int32_t armor;
     uint8_t weapon;
     uint8_t ammo[WEAPON_COUNT];
-    uint16_t safehouse;
+    uint16_t spawn_tx, spawn_ty;
 } ClassicSave;
 
 const char* gtf_shop_name(ShopType type) {
@@ -55,6 +65,9 @@ int gtf_shop_items(ShopType type, const ShopItem** items) {
     case ShopHospital:
         *items = HOSPITAL_ITEMS;
         return 1;
+    case ShopDealer:
+        *items = DEALER_ITEMS;
+        return sizeof(DEALER_ITEMS) / sizeof(DEALER_ITEMS[0]);
     default:
         *items = NULL;
         return 0;
@@ -99,6 +112,9 @@ static void enter_shop(GTFGame* game, int i) {
         } else {
             gtf_show_message(game, "Saving: Classic mode");
         }
+        return;
+    case ShopRealty:
+        if(!p->in_car) gtf_realty_open(game);
         return;
     case ShopPolice:
         if(p->in_car) return;
@@ -177,6 +193,10 @@ void gtf_shop_buy(GTFGame* game) {
         p->health += it->value;
         if(p->health > 100) p->health = 100;
         break;
+    case ItemCar:
+        p->money -= it->price;
+        if(!gtf_deliver_car(game, it->value, &game->shop_note)) p->money += it->price;
+        return;
     }
     p->money -= it->price;
     game->shop_note = "Thanks!";
@@ -206,7 +226,8 @@ void gtf_respawn(GTFGame* game, ShopType at) {
     shop_xy(i, &x, &y);
     gtf_reset_world(game, x, y);
     game->player.money = money > 0 ? money : 0;
-    game->shop_inside = i;
+    gtf_shops_settle(game);
+    gtf_houses_settle(game);
     game->mode = ModeClassic;
     game->state = GameStatePlaying;
     gtf_show_message(game, at == ShopHospital ? "Hospital bill: $500" : "Bail paid: $500");
@@ -214,9 +235,10 @@ void gtf_respawn(GTFGame* game, ShopType at) {
 
 void gtf_classic_save(GTFGame* game) {
     Player* p = &game->player;
-    ClassicSave s = {SAVE_MAGIC, p->money, p->armor, (uint8_t)p->weapon, {0}, 0};
+    ClassicSave s = {SAVE_MAGIC, p->money, p->armor, (uint8_t)p->weapon, {0}, 0, 0};
     memcpy(s.ammo, p->ammo, sizeof(s.ammo));
-    s.safehouse = (uint16_t)(game->shop_inside >= 0 ? game->shop_inside : 0);
+    s.spawn_tx = (uint16_t)(p->x / TILE_SIZE);
+    s.spawn_ty = (uint16_t)(p->y / TILE_SIZE);
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     File* file = storage_file_alloc(storage);
@@ -236,22 +258,35 @@ bool gtf_classic_load(GTFGame* game) {
     File* file = storage_file_alloc(storage);
     if(storage_file_open(file, SAVE_PATH, FSAM_READ, FSOM_OPEN_EXISTING)) {
         ok = storage_file_read(file, &s, sizeof(s)) == sizeof(s) && s.magic == SAVE_MAGIC &&
-             s.safehouse < GTF_SHOP_COUNT && s.weapon < WEAPON_COUNT;
+             s.spawn_tx < MAP_TILES_W && s.spawn_ty < MAP_TILES_H && s.weapon < WEAPON_COUNT;
     }
     storage_file_close(file);
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
     if(!ok) return false;
 
-    float x, y;
-    shop_xy(s.safehouse, &x, &y);
-    gtf_reset_world(game, x, y);
+    gtf_reset_world(
+        game, (float)(s.spawn_tx * TILE_SIZE + TILE_SIZE / 2), (float)(s.spawn_ty * TILE_SIZE + TILE_SIZE / 2));
     Player* p = &game->player;
     p->money = s.money;
     p->armor = s.armor;
     p->weapon = (WeaponType)s.weapon;
     memcpy(p->ammo, s.ammo, sizeof(p->ammo));
-    game->shop_inside = s.safehouse;
+    gtf_shops_settle(game);
+    gtf_houses_settle(game);
     gtf_show_message(game, "Welcome back");
     return true;
+}
+
+// After a respawn or load, mark any shop underfoot so it doesn't open straight away.
+void gtf_shops_settle(GTFGame* game) {
+    game->shop_inside = -1;
+    for(int i = 0; i < GTF_SHOP_COUNT; i++) {
+        float x, y;
+        shop_xy(i, &x, &y);
+        if(gtf_dist_sq(game->player.x, game->player.y, x, y) < LEAVE_RADIUS * LEAVE_RADIUS) {
+            game->shop_inside = i;
+            return;
+        }
+    }
 }

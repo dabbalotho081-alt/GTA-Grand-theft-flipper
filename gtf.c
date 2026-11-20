@@ -2,6 +2,7 @@
 #include "gtf_map.h"
 #include "gtf_story.h"
 #include "gtf_music.h"
+#include "gtf_property.h"
 
 #define GTF_TICK_MS 50
 #define GTF_MUSIC_MS 10
@@ -26,6 +27,7 @@ int32_t gtf_app(void* p) {
     gtf_game_init(game);
     if(!gtf_map_open()) game->state = GameStateNoMap;
     gtf_story_load(game);
+    gtf_property_load(game);
     if(game->state == GameStateLoading) gtf_loading_begin(game);
 
     FuriMessageQueue* event_queue = furi_message_queue_alloc(8, sizeof(InputEvent));

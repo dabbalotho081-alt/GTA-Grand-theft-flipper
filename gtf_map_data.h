@@ -13,7 +13,8 @@
 #define GTF_DISTRICT_COUNT 53
 #define GTF_WEAPON_COUNT 12
 #define GTF_PLANE_COUNT 8
-#define GTF_SHOP_COUNT 76
+#define GTF_SHOP_COUNT 94
+#define GTF_HOUSE_COUNT 100
 #define GTF_OVERVIEW_W 208
 #define GTF_OVERVIEW_H 172
 #define GTF_OVERVIEW_SCALE 8
@@ -22,6 +23,14 @@ typedef struct {
     uint16_t tx, ty;
     uint8_t type;
 } GTFShop;
+
+typedef struct {
+    uint16_t tx, ty;
+    uint8_t district;
+    uint8_t garage;
+    uint8_t location;
+    uint32_t price;
+} GTFHouse;
 
 typedef struct {
     uint16_t tx, ty;
@@ -38,4 +47,5 @@ extern const GTFPlace gtf_districts[GTF_DISTRICT_COUNT];
 extern const GTFSpot gtf_weapon_spots[GTF_WEAPON_COUNT];
 extern const GTFSpot gtf_plane_spots[GTF_PLANE_COUNT];
 extern const GTFShop gtf_shops[GTF_SHOP_COUNT];
+extern const GTFHouse gtf_houses[GTF_HOUSE_COUNT];
 extern const uint8_t gtf_overview[];

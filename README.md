@@ -78,7 +78,7 @@ menu picks up where you left off.
 
 ## City services
 
-There are 76 places across Berlin, each marked on the street with a sign. Walk in (or, for the
+There are 94 places across Berlin, each marked on the street with a sign. Walk in (or, for the
 garage, drive in) to use one.
 
 | Place | What it does |
@@ -88,9 +88,47 @@ garage, drive in) to use one.
 | **Lack & Go** (respray) | Drive in for a new paint job that clears your wanted level for $500 |
 | **Hospital** | Full treatment for $200. In Classic mode you wake up at the nearest one after getting wasted |
 | **Polizei** | In Classic mode you're bailed out at the nearest one after getting busted. Walking in with stars gets you busted |
-| **Safehouse** | Saves your money, weapons and armor. Classic mode starts from your last safehouse |
+| **Safehouse** | Saves your money, weapons and armor. Classic mode continues from where you last saved |
+| **Kiez Immobilien** | Estate agent: buy and sell houses (see below) |
+| **Autohaus** | Car dealer: buy cars for your garages (see below) |
 
 Getting wasted or busted in Classic mode costs $500 and your weapons, then you carry on.
+
+### Property and cars
+
+**Kiez Immobilien** estate agents (10 around the city) sell 100 houses, listed from cheapest to most
+expensive. Up/Down browses, Left/Right jumps 10 at a time, and a mini map shows where each house is.
+
+| Type | Garage | Price range |
+|------|--------|---------------|
+| Studio | 1 car | $2,000 - $7,500 |
+| Flat | 2 cars | $10,000 - $31,500 |
+| Townhouse | 3 cars | $24,500 - $95,500 |
+| House | 4 cars | $93,000 - $207,000 |
+| Villa | 5 cars | $294,000 - $357,500 |
+| Mansion | 6 cars | $343,500 - $789,000 |
+
+Prices scale with the garage size and the location. Each district has a 1-10 rating (Mitte,
+Grunewald, Charlottenburg and Prenzlauer Berg rate high; Marzahn and the outskirts rate low),
+shown as the "Area" blocks. Houses for sale have an outline house sign on the street, and yours are
+filled. You can sell a house back for 75% of its price, but any cars inside are sold with it.
+
+- **Park a car:** drive into one of your houses. Stolen cars count too, as long as the garage has room.
+- **Take a car out:** walk into your house and pick it from the garage list. Your own cars don't raise
+  your wanted level.
+- **Save:** the house menu has a Save game option (Classic mode), and you continue from there.
+- **Buy a car:** the **Autohaus** (8 dealers) sells a coupe, sedan, van and sports car. Bought cars
+  go to the nearest of your houses with a free spot, so you need a house first.
+
+| Car | Price | Top speed |
+|-----|-------|-----------|
+| Coupe | $3,000 | 148 km/h |
+| Sedan | $4,000 | 135 km/h |
+| Van | $6,000 | 112 km/h |
+| Sports car | $30,000 | 188 km/h |
+
+Street cars come in the same four models with the same speeds. Houses and garages are saved to the
+SD card, and the city map has a Houses filter.
 
 ### Weapons
 
@@ -156,6 +194,8 @@ Sprites are written as ASCII art in `tools/gen_sprites.py`, which generates `gtf
 
 ![Shops, weapons and the city map](docs/shops.png)
 
+![Houses, garages and the car dealer](docs/property.png)
+
 ## Building
 
 With [uFBT](https://github.com/flipperdevices/flipperzero-ufbt):
@@ -203,6 +243,7 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── gtf_game.c             # Game logic, AI, physics
 ├── gtf_story.c/.h         # Story missions, briefings, save file
 ├── gtf_shops.c/.h         # Shops, respray, hospitals, police, safehouse saves
+├── gtf_property.c/.h      # Houses, garages, estate agents, car deliveries
 ├── gtf_music.c/.h         # Loading-screen theme on the speaker
 ├── gtf_draw.c             # Rendering (map, sprites, HUD)
 ├── gtf_map.c/.h           # Streams map chunks from the SD card

@@ -3,6 +3,7 @@
 #include "gtf_story.h"
 #include "gtf_music.h"
 #include "gtf_shops.h"
+#include "gtf_property.h"
 
 static uint32_t rand_seed = 42;
 
@@ -14,6 +15,10 @@ static uint32_t gtf_rand(void) {
 static int rand_range(int lo, int hi) {
     return lo + (int)(gtf_rand() % (uint32_t)(hi - lo + 1));
 }
+
+// Car types follow tools/gen_sprites.py: sedan, coupe, van, sports.
+const float gtf_car_top_speed[GTF_CAR_TYPES] = {3.0f, 3.3f, 2.5f, 4.2f};
+const char* const gtf_car_names[GTF_CAR_TYPES] = {"Sedan", "Coupe", "Van", "Sports car"};
 
 static const int DIR_DX[] = {0, 0, -1, 1};
 static const int DIR_DY[] = {-1, 1, 0, 0};
@@ -239,6 +244,7 @@ static void place_car(GTFGame* game, Car* car, bool offscreen) {
     car->speed = (float)rand_range(1, 2);
     car->dir = (Direction)rand_range(0, 3);
     car->type = (uint8_t)rand_range(0, GTF_CAR_TYPES - 1);
+    car->owned = false;
 }
 
 static void place_npc(GTFGame* game, NPC* npc, bool offscreen) {
@@ -346,6 +352,7 @@ void gtf_reset_world(GTFGame* game, float x, float y) {
     game->keys_held = 0;
     game->ok_held = false;
     game->shop_inside = -1;
+    game->house_inside = -1;
     game->area_name = NULL;
     game->cam_fx = p->x - SCREEN_W / 2;
     game->cam_fy = p->y - SCREEN_H / 2;
@@ -858,6 +865,40 @@ static void update_wanted(GTFGame* game) {
 
 // --- Player ---------------------------------------------------------------
 
+static void enter_car(GTFGame* game, int index);
+
+bool gtf_spawn_player_car(GTFGame* game, uint8_t type, float x, float y) {
+    float cx, cy;
+    if(!find_spot(x, y, 24, false, is_car_lane, &cx, &cy) && !find_spot(x, y, 40, false, driveable, &cx, &cy)) {
+        return false;
+    }
+    int slot = -1;
+    float far = -1;
+    for(int i = 0; i < MAX_CARS; i++) {
+        Car* car = &game->cars[i];
+        if(!car->active) {
+            slot = i;
+            break;
+        }
+        float d = gtf_dist_sq(car->x, car->y, game->player.x, game->player.y);
+        if(!car->occupied && d > far) {
+            far = d;
+            slot = i;
+        }
+    }
+    if(slot < 0) return false;
+    Car* car = &game->cars[slot];
+    memset(car, 0, sizeof(Car));
+    car->x = cx;
+    car->y = cy;
+    car->active = true;
+    car->type = type;
+    car->owned = true;
+    car->dir = (Direction)rand_range(0, 3);
+    enter_car(game, slot);
+    return true;
+}
+
 static int nearest_free_car(GTFGame* game) {
     for(int i = 0; i < MAX_CARS; i++) {
         Car* car = &game->cars[i];
@@ -879,6 +920,7 @@ static void enter_car(GTFGame* game, int index) {
     p->x = car->x;
     p->y = car->y;
     car->occupied = true;
+    if(car->owned) return;
     p->money += 50;
     if(p->wanted_level < 1) bump_wanted(game, 1);
     alarm(game, car->x, car->y, 50, true);
@@ -1057,7 +1099,8 @@ static void update_player(GTFGame* game) {
         if(p->car_speed < 1.0f) p->car_speed = 1.0f;
     }
     if(p->car_speed < 0) p->car_speed = 0;
-    if(p->car_speed > CAR_MAX_SPEED) p->car_speed = CAR_MAX_SPEED;
+    float top = gtf_car_top_speed[game->cars[p->car_index].type];
+    if(p->car_speed > top) p->car_speed = top;
 
     car->dir = p->dir;
     if(p->car_speed > 0) {
@@ -1118,6 +1161,7 @@ void gtf_game_tick(GTFGame* game) {
     update_bullets(game);
     pickup_items(game);
     if(game->state == GameStatePlaying) gtf_shops_tick(game);
+    if(game->state == GameStatePlaying) gtf_property_tick(game);
     update_particles(game);
     update_area_name(game);
     update_camera(game);
@@ -1367,6 +1411,39 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
         }
         return;
     }
+    case GameStateRealty: {
+        int step = 0;
+        if(input->key == InputKeyUp) step = -1;
+        if(input->key == InputKeyDown) step = 1;
+        if(input->key == InputKeyLeft) step = -10;
+        if(input->key == InputKeyRight) step = 10;
+        if(step) {
+            int sel = game->realty_sel + step;
+            if(sel < 0) sel = 0;
+            if(sel >= GTF_HOUSE_COUNT) sel = GTF_HOUSE_COUNT - 1;
+            game->realty_sel = sel;
+            game->realty_confirm = false;
+            game->realty_note = NULL;
+        }
+        if(ok) gtf_realty_action(game);
+        if(back) {
+            game->keys_held = 0;
+            game->state = GameStatePlaying;
+        }
+        return;
+    }
+    case GameStateHouse: {
+        int n = gtf_house_menu_items(game);
+        if(input->key == InputKeyUp && game->house_sel > 0) game->house_sel--;
+        if(input->key == InputKeyDown && game->house_sel + 1 < n) game->house_sel++;
+        if(input->key == InputKeyUp || input->key == InputKeyDown) game->house_note = NULL;
+        if(ok) gtf_house_action(game);
+        if(back) {
+            game->keys_held = 0;
+            game->state = GameStatePlaying;
+        }
+        return;
+    }
     case GameStateMap:
         if(dir >= 0) {
             static const int8_t MAP_DX[] = {0, 0, -6, 6};
@@ -1375,7 +1452,7 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
             game->map_y += MAP_DY[dir];
             clamp_map(game);
         }
-        if(ok) game->map_filter = (uint8_t)((game->map_filter + 1) % (SHOP_TYPE_COUNT + 1));
+        if(ok) game->map_filter = (uint8_t)((game->map_filter + 1) % (SHOP_TYPE_COUNT + 2));
         if(back) to_menu(game);
         return;
     case GameStatePlaying:

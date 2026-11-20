@@ -4,6 +4,7 @@
 #include "gtf_story.h"
 #include "gtf_music.h"
 #include "gtf_shops.h"
+#include "gtf_property.h"
 
 _Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
 
@@ -356,8 +357,8 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
         }
     }
 
-    char money[12];
-    snprintf(money, sizeof(money), "$%d", game->player.money);
+    char money[16];
+    gtf_format_money(money, sizeof(money), (uint32_t)(game->player.money > 0 ? game->player.money : 0));
     int mw = canvas_string_width(canvas, money) + 6;
     canvas_set_color(canvas, ColorWhite);
     canvas_draw_rbox(canvas, 128 - mw, 0, mw, 10, 2);
@@ -395,8 +396,19 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
 
     // Objective messages take over the bottom banner for a few seconds.
     const char* banner = game->message_timer > 0 ? game->message : game->area_name;
+    static char house_banner[48];
     if(game->message_timer == 0) {
-        for(int i = 0; i < GTF_SHOP_COUNT; i++) {
+        for(int i = 0; i < GTF_HOUSE_COUNT; i++) {
+            float hx = gtf_houses[i].tx * TILE_SIZE + TILE_SIZE / 2, hy = gtf_houses[i].ty * TILE_SIZE + TILE_SIZE / 2;
+            if(gtf_dist_sq(game->player.x, game->player.y, hx, hy) < 24 * 24) {
+                char name[32];
+                gtf_house_name(i, name, sizeof(name));
+                snprintf(house_banner, sizeof(house_banner), "%s %s", gtf_house_owned(game, i) ? "Your" : "For sale:", name);
+                banner = house_banner;
+                break;
+            }
+        }
+        for(int i = 0; i < GTF_SHOP_COUNT && banner != house_banner; i++) {
             float sx = gtf_shops[i].tx * TILE_SIZE + TILE_SIZE / 2, sy = gtf_shops[i].ty * TILE_SIZE + TILE_SIZE / 2;
             if(gtf_dist_sq(game->player.x, game->player.y, sx, sy) < 24 * 24) {
                 banner = gtf_shop_name((ShopType)gtf_shops[i].type);
@@ -631,7 +643,9 @@ static void draw_end(Canvas* canvas, GTFGame* game) {
     char score_str[40];
     const char* next = game->mode != ModeClassic ? "OK: menu" :
                        game->state == GameStateDead ? "OK: hospital" : "OK: police";
-    snprintf(score_str, sizeof(score_str), "$%d  -  %s", game->player.money, next);
+    char cash[16];
+    gtf_format_money(cash, sizeof(cash), (uint32_t)(game->player.money > 0 ? game->player.money : 0));
+    snprintf(score_str, sizeof(score_str), "%s  -  %s", cash, next);
     canvas_draw_rbox(canvas, 6, 36, 116, 11, 2);
     canvas_set_color(canvas, ColorBlack);
     canvas_draw_rframe(canvas, 6, 36, 116, 11, 2);
@@ -651,6 +665,8 @@ static const char* const TIPS[] = {
     "Tip: an Imbiss doener\nheals you up.",
     "Tip: safehouses save\nyour money and guns.",
     "Tip: tap Back to switch\nweapons, hold for menu.",
+    "Tip: buy a house at Kiez\nImmobilien to park cars.",
+    "Tip: the Autohaus sports\ncar tops 188 km/h.",
 };
 
 static void draw_loading(Canvas* canvas, GTFGame* game) {
@@ -753,7 +769,8 @@ static void draw_story_screen(Canvas* canvas, GTFGame* game) {
 
 static const GTFSprite* shop_sign(ShopType type) {
     static const GTFSprite* const SIGNS[SHOP_TYPE_COUNT] = {
-        &spr_sign_gun, &spr_sign_food, &spr_sign_spray, &spr_sign_hospital, &spr_sign_police, &spr_sign_safe};
+        &spr_sign_gun, &spr_sign_food, &spr_sign_spray, &spr_sign_hospital, &spr_sign_police, &spr_sign_safe,
+        &spr_sign_realty, &spr_sign_dealer};
     return SIGNS[type];
 }
 
@@ -784,6 +801,154 @@ static void draw_shop_markers(Canvas* canvas, GTFGame* game, int cam_x, int cam_
     }
 }
 
+static void draw_house_markers(Canvas* canvas, GTFGame* game, int cam_x, int cam_y) {
+    for(int i = 0; i < GTF_HOUSE_COUNT; i++) {
+        int sx = gtf_houses[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;
+        int sy = gtf_houses[i].ty * TILE_SIZE + TILE_SIZE / 2 - cam_y;
+        if(!on_screen(sx, sy, 10)) continue;
+        bool mine = gtf_house_owned(game, i);
+        canvas_set_color(canvas, mine ? ColorBlack : ColorWhite);
+        canvas_draw_rbox(canvas, sx - 6, sy - 6, 13, 13, 2);
+        canvas_set_color(canvas, mine ? ColorWhite : ColorBlack);
+        canvas_draw_rframe(canvas, sx - 6, sy - 6, 13, 13, 2);
+        if(mine) {
+            canvas_set_bitmap_mode(canvas, true);
+            canvas_draw_xbm(canvas, sx - spr_sign_home.w / 2, sy - spr_sign_home.h / 2, spr_sign_home.w, spr_sign_home.h, spr_sign_home.mask);
+            canvas_set_color(canvas, ColorBlack);
+            canvas_draw_xbm(canvas, sx - spr_sign_home.w / 2, sy - spr_sign_home.h / 2, spr_sign_home.w, spr_sign_home.h, spr_sign_home.ink);
+        } else {
+            canvas_set_color(canvas, ColorBlack);
+            draw_sprite(canvas, &spr_sign_sale, sx, sy);
+        }
+    }
+}
+
+static void draw_mini_map(Canvas* canvas, int x0, int y0, int w, int h, int tx, int ty, bool blink) {
+    const int row_bytes = (GTF_OVERVIEW_W + 7) / 8;
+    int cx = tx / GTF_OVERVIEW_SCALE - w / 2, cy = ty / GTF_OVERVIEW_SCALE - h / 2;
+    uint8_t row[8];
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_box(canvas, x0, y0, w, h);
+    canvas_set_bitmap_mode(canvas, true);
+    canvas_set_color(canvas, ColorBlack);
+    for(int y = 0; y < h; y++) {
+        int oy = cy + y;
+        if(oy < 0 || oy >= GTF_OVERVIEW_H) continue;
+        memset(row, 0, sizeof(row));
+        for(int x = 0; x < w && x < 64; x++) {
+            int ox = cx + x;
+            if(ox < 0 || ox >= GTF_OVERVIEW_W) continue;
+            if(gtf_overview[oy * row_bytes + ox / 8] & (1 << (ox % 8))) row[x / 8] |= 1 << (x % 8);
+        }
+        canvas_draw_xbm(canvas, x0, y0 + y, w, 1, row);
+    }
+    canvas_draw_frame(canvas, x0 - 1, y0 - 1, w + 2, h + 2);
+    int px = x0 + w / 2, py = y0 + h / 2;
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_disc(canvas, px, py, 4);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_circle(canvas, px, py, 4);
+    if(blink) canvas_draw_disc(canvas, px, py, 2);
+}
+
+static void draw_realty(Canvas* canvas, GTFGame* game) {
+    int i = game->realty_sel;
+    const GTFHouse* h = &gtf_houses[i];
+    bool mine = gtf_house_owned(game, i);
+    char buf[32];
+
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, 0, 0, SCREEN_W, 11);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str(canvas, 2, 9, "Immobilien");
+    canvas_set_font(canvas, FontSecondary);
+    gtf_format_money(buf, sizeof(buf), (uint32_t)(game->player.money > 0 ? game->player.money : 0));
+    canvas_draw_str_aligned(canvas, 126, 9, AlignRight, AlignBottom, buf);
+    canvas_set_color(canvas, ColorBlack);
+
+    snprintf(buf, sizeof(buf), "%d/%d %s", i + 1, GTF_HOUSE_COUNT, gtf_house_kind(h->garage));
+    canvas_draw_str(canvas, 2, 20, buf);
+    canvas_draw_str(canvas, 2, 28, gtf_districts[h->district].name);
+    snprintf(buf, sizeof(buf), "Garage: %d car%s", h->garage, h->garage == 1 ? "" : "s");
+    canvas_draw_str(canvas, 2, 36, buf);
+    canvas_draw_str(canvas, 2, 44, "Area");
+    for(int k = 0; k < 5; k++) {
+        int x = 24 + k * 6;
+        if(k < (h->location + 1) / 2) {
+            canvas_draw_box(canvas, x, 39, 5, 5);
+        } else {
+            canvas_draw_frame(canvas, x, 39, 5, 5);
+        }
+    }
+    canvas_set_font(canvas, FontPrimary);
+    if(mine) {
+        canvas_draw_str(canvas, 2, 53, "OWNED");
+    } else {
+        gtf_format_money(buf, sizeof(buf), h->price);
+        canvas_draw_str(canvas, 2, 53, buf);
+    }
+    canvas_set_font(canvas, FontSecondary);
+
+    draw_mini_map(canvas, 80, 13, 46, 40, h->tx, h->ty, (game->tick / 4) % 2);
+
+    canvas_draw_line(canvas, 0, 55, SCREEN_W - 1, 55);
+    const char* hint = game->realty_note;
+    char sell[32];
+    if(!hint) {
+        if(mine) {
+            char resale[16];
+            gtf_format_money(resale, sizeof(resale), gtf_house_resale(i));
+            snprintf(sell, sizeof(sell), "OK: sell for %s", resale);
+            hint = sell;
+        } else {
+            hint = "OK: buy  <>: x10  Back";
+        }
+    }
+    canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, hint);
+}
+
+static void draw_house(Canvas* canvas, GTFGame* game) {
+    int i = game->house_open;
+    const GTFHouse* h = &gtf_houses[i];
+    char buf[32];
+
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, 0, 0, SCREEN_W, 10);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_set_font(canvas, FontSecondary);
+    gtf_house_name(i, buf, sizeof(buf));
+    canvas_draw_str(canvas, 2, 8, buf);
+    snprintf(buf, sizeof(buf), "%d/%d", gtf_house_cars(game, i), h->garage);
+    canvas_draw_str_aligned(canvas, 126, 8, AlignRight, AlignBottom, buf);
+    canvas_set_color(canvas, ColorBlack);
+
+    int n = gtf_house_menu_items(game);
+    int row_h = n > 5 ? 7 : 8;
+    for(int k = 0; k < n; k++) {
+        int y = 11 + k * row_h;
+        bool sel = k == game->house_sel;
+        if(sel) canvas_draw_rbox(canvas, 1, y, 126, row_h, 2);
+        canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
+        if(k < h->garage) {
+            uint8_t car = game->garage[i][k];
+            snprintf(buf, sizeof(buf), "%d. %s", k + 1, car ? gtf_car_names[car - 1] : "- empty -");
+        } else {
+            snprintf(buf, sizeof(buf), "Save game");
+        }
+        canvas_draw_str(canvas, 4, y + row_h - 1, buf);
+        canvas_set_color(canvas, ColorBlack);
+    }
+    if(game->house_note) {
+        int w = canvas_string_width(canvas, game->house_note) + 8;
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_rbox(canvas, (SCREEN_W - w) / 2, 53, w, 11, 2);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_rframe(canvas, (SCREEN_W - w) / 2, 53, w, 11, 2);
+        canvas_draw_str(canvas, (SCREEN_W - w) / 2 + 4, 62, game->house_note);
+    }
+}
+
 static void draw_shop(Canvas* canvas, GTFGame* game) {
     ShopType type = (ShopType)gtf_shops[game->shop_open].type;
     const ShopItem* items;
@@ -797,7 +962,7 @@ static void draw_shop(Canvas* canvas, GTFGame* game) {
     canvas_draw_str(canvas, 16, 9, gtf_shop_name(type));
     canvas_set_font(canvas, FontSecondary);
     char money[16];
-    snprintf(money, sizeof(money), "$%d", p->money);
+    gtf_format_money(money, sizeof(money), (uint32_t)(p->money > 0 ? p->money : 0));
     canvas_draw_str_aligned(canvas, 126, 9, AlignRight, AlignBottom, money);
     canvas_draw_rbox(canvas, 1, 1, 12, 9, 2);
     canvas_set_color(canvas, ColorBlack);
@@ -812,12 +977,16 @@ static void draw_shop(Canvas* canvas, GTFGame* game) {
         canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
         canvas_draw_str(canvas, 4, y + 7, items[i].name);
         char price[16];
-        snprintf(price, sizeof(price), "$%d", items[i].price);
+        gtf_format_money(price, sizeof(price), items[i].price);
         canvas_draw_str_aligned(canvas, 124, y + 7, AlignRight, AlignBottom, price);
         if(items[i].kind == ItemWeapon && p->ammo[items[i].value] > 0) {
             char owned[12];
             snprintf(owned, sizeof(owned), "%d", p->ammo[items[i].value]);
             canvas_draw_str_aligned(canvas, 92, y + 7, AlignRight, AlignBottom, owned);
+        } else if(items[i].kind == ItemCar) {
+            char speed[12];
+            snprintf(speed, sizeof(speed), "%d km/h", (int)(gtf_car_top_speed[items[i].value] * 45));
+            canvas_draw_str_aligned(canvas, 96, y + 7, AlignRight, AlignBottom, speed);
         } else if(items[i].kind == ItemArmor && p->armor > 0) {
             char owned[12];
             snprintf(owned, sizeof(owned), "%d", p->armor);
@@ -865,6 +1034,17 @@ static void map_glyph(Canvas* canvas, int x, int y, ShopType type) {
     case ShopPolice:
         canvas_draw_box(canvas, x - 1, y - 1, 3, 3);
         break;
+    case ShopRealty:
+        canvas_draw_dot(canvas, x - 1, y - 1);
+        canvas_draw_line(canvas, x - 1, y, x + 1, y);
+        canvas_draw_dot(canvas, x + 1, y + 1);
+        break;
+    case ShopDealer:
+        canvas_draw_line(canvas, x - 1, y - 1, x + 1, y - 1);
+        canvas_draw_line(canvas, x - 1, y, x + 1, y);
+        canvas_draw_dot(canvas, x - 1, y + 1);
+        canvas_draw_dot(canvas, x + 1, y + 1);
+        break;
     default:
         canvas_draw_dot(canvas, x, y - 1);
         canvas_draw_line(canvas, x - 1, y, x + 1, y);
@@ -898,7 +1078,23 @@ static void draw_city_map(Canvas* canvas, GTFGame* game) {
     }
 
     const int scale = TILE_SIZE * GTF_OVERVIEW_SCALE;
-    for(int i = 0; i < GTF_SHOP_COUNT; i++) {
+    bool houses_only = game->map_filter == SHOP_TYPE_COUNT + 1;
+    for(int i = 0; i < GTF_HOUSE_COUNT; i++) {
+        bool mine = gtf_house_owned(game, i);
+        if(!houses_only && !(game->map_filter == 0 && mine)) continue;
+        int x = gtf_houses[i].tx / GTF_OVERVIEW_SCALE - mx;
+        int y = gtf_houses[i].ty / GTF_OVERVIEW_SCALE - my + MAP_TOP;
+        if(x < 3 || x >= SCREEN_W - 3 || y < MAP_TOP + 3 || y >= SCREEN_H - 3) continue;
+        canvas_set_color(canvas, mine ? ColorBlack : ColorWhite);
+        canvas_draw_box(canvas, x - 3, y - 3, 7, 7);
+        canvas_set_color(canvas, mine ? ColorWhite : ColorBlack);
+        canvas_draw_frame(canvas, x - 3, y - 3, 7, 7);
+        canvas_draw_dot(canvas, x, y - 1);
+        canvas_draw_line(canvas, x - 1, y, x + 1, y);
+        canvas_draw_line(canvas, x - 1, y + 1, x + 1, y + 1);
+        canvas_set_color(canvas, ColorBlack);
+    }
+    for(int i = 0; i < GTF_SHOP_COUNT && !houses_only; i++) {
         if(game->map_filter && gtf_shops[i].type != game->map_filter - 1) continue;
         int x = gtf_shops[i].tx / GTF_OVERVIEW_SCALE - mx;
         int y = gtf_shops[i].ty / GTF_OVERVIEW_SCALE - my + MAP_TOP;
@@ -930,11 +1126,12 @@ static void draw_city_map(Canvas* canvas, GTFGame* game) {
     canvas_draw_box(canvas, 0, 0, SCREEN_W, MAP_TOP - 1);
     canvas_set_color(canvas, ColorWhite);
     canvas_set_font(canvas, FontSecondary);
-    static const char* const FILTERS[SHOP_TYPE_COUNT + 1] = {
-        "All places", "Guns", "Food", "Respray", "Hospitals", "Police", "Safehouses"};
+    static const char* const FILTERS[SHOP_TYPE_COUNT + 2] = {
+        "All places", "Guns", "Food", "Respray", "Hospitals", "Police", "Safehouses",
+        "Estate agents", "Car dealers", "Houses"};
     canvas_draw_str(canvas, 2, 8, "MAP:");
     int fx = 24;
-    if(game->map_filter) {
+    if(game->map_filter && game->map_filter <= SHOP_TYPE_COUNT) {
         canvas_set_color(canvas, ColorWhite);
         map_glyph(canvas, fx + 3, 4, (ShopType)(game->map_filter - 1));
         fx += 9;
@@ -968,6 +1165,12 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         return;
     case GameStateMap:
         draw_city_map(canvas, game);
+        return;
+    case GameStateRealty:
+        draw_realty(canvas, game);
+        return;
+    case GameStateHouse:
+        draw_house(canvas, game);
         return;
     case GameStateMenu:
         draw_menu(canvas, game);
@@ -1022,6 +1225,7 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
     }
 
     draw_shop_markers(canvas, game, cam_x, cam_y);
+    draw_house_markers(canvas, game, cam_x, cam_y);
 
     for(int i = 0; i < GTF_PLANE_COUNT; i++) {
         int sx = gtf_plane_spots[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;
