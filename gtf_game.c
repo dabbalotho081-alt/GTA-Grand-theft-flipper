@@ -145,6 +145,7 @@ static void new_game(GTFGame* game) {
     p->dir = DirDown;
     p->car_index = -1;
     p->health = 100;
+    gtf_map_focus(p->x, p->y);
 
     for(int i = 0; i < MAX_CARS; i++) place_car(game, &game->cars[i], false);
     for(int i = 0; i < MAX_NPCS; i++) place_npc(game, &game->npcs[i], false);
@@ -499,19 +500,28 @@ static void pickup_items(GTFGame* game) {
     }
 }
 
+static const char* nearest_place(const GTFPlace* places, int count, int tx, int ty) {
+    const char* name = NULL;
+    int best = 0;
+    for(int i = 0; i < count; i++) {
+        int dx = places[i].tx - tx;
+        int dy = places[i].ty - ty;
+        int d = dx * dx + dy * dy;
+        if(d < places[i].radius * places[i].radius && (!name || d < best)) {
+            best = d;
+            name = places[i].name;
+        }
+    }
+    return name;
+}
+
 static void update_area_name(GTFGame* game) {
     if(game->tick % 10 != 0) return;
-    int ptx = (int)game->player.x / TILE_SIZE;
-    int pty = (int)game->player.y / TILE_SIZE;
-    int best = AREA_NAME_RADIUS * AREA_NAME_RADIUS;
-    game->area_name = NULL;
-    for(int i = 0; i < GTF_LANDMARK_COUNT; i++) {
-        int dx = gtf_landmarks[i].tx - ptx;
-        int dy = gtf_landmarks[i].ty - pty;
-        if(dx * dx + dy * dy < best) {
-            best = dx * dx + dy * dy;
-            game->area_name = gtf_landmarks[i].name;
-        }
+    int tx = (int)game->player.x / TILE_SIZE;
+    int ty = (int)game->player.y / TILE_SIZE;
+    game->area_name = nearest_place(gtf_landmarks, GTF_LANDMARK_COUNT, tx, ty);
+    if(!game->area_name) {
+        game->area_name = nearest_place(gtf_districts, GTF_DISTRICT_COUNT, tx, ty);
     }
 }
 
@@ -580,6 +590,7 @@ void gtf_game_tick(GTFGame* game) {
     game->tick++;
 
     update_player(game);
+    gtf_map_focus(game->player.x, game->player.y);
     update_npcs(game);
     update_car_ai(game);
     update_wanted(game);
@@ -651,6 +662,11 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
     }
 
     if(input->type != InputTypePress && input->type != InputTypeRepeat) return;
+
+    if(game->state == GameStateNoMap) {
+        if(input->key == InputKeyBack || input->key == InputKeyOk) game->running = false;
+        return;
+    }
 
     if(game->state == GameStateMenu) {
         handle_menu(game, input->key);

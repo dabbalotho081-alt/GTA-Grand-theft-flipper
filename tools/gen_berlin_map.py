@@ -1,259 +1,285 @@
 #!/usr/bin/env python3
-"""Build the GTF Berlin tile map from OpenStreetMap data.
+"""Build the GTF Berlin map from OpenStreetMap data.
 
 Usage:
-  python3 tools/gen_berlin_map.py <dir with .osm chunks> [preview.png]
+  python3 tools/gen_berlin_map.py <Berlin.osm.pbf> [preview_dir]
 
-The .osm chunks come from the OSM API map call
-(https://api.openstreetmap.org/api/0.6/map?bbox=...) covering the BBOX below.
+Needs pyosmium (pip install osmium) and Pillow. The input can be the BBBike Berlin extract
+(https://download.bbbike.org/osm/bbbike/Berlin/Berlin.osm.pbf), which also covers BER airport.
+
+Writes:
+  files/berlin.gtfmap   tile map, installed to the SD card with the app
+  gtf_map_data.c/.h     landmarks, districts, pickups and parked planes
+
 Map data (c) OpenStreetMap contributors, ODbL 1.0.
 """
-import glob
 import math
 import os
+import struct
 import sys
-import xml.etree.ElementTree as ET
 
+import osmium
 from PIL import Image, ImageDraw
 
-S, W, N, E = 52.500, 13.350, 52.530, 13.430
-TILES_W, TILES_H = 192, 120
+S, W, N, E = 52.330, 13.080, 52.680, 13.770
+CHUNK = 32
+TILES_W, TILES_H = 52 * CHUNK, 43 * CHUNK
 SS = 4
 
-T_BUILDING, T_ROAD, T_STREET, T_FOOT, T_PARK, T_WATER = range(6)
+(T_BUILDING, T_ROAD, T_STREET, T_FOOT, T_PARK, T_WATER, T_RUNWAY, T_APRON) = range(8)
 
 MAJOR = {"motorway", "trunk", "primary", "secondary", "motorway_link", "trunk_link",
          "primary_link", "secondary_link"}
 MINOR = {"tertiary", "unclassified", "residential", "living_street"}
-PARK_TAGS = [("leisure", "park"), ("leisure", "garden"), ("landuse", "grass"),
-             ("landuse", "forest"), ("landuse", "cemetery")]
+GREEN = {
+    "leisure": {"park", "garden", "golf_course", "recreation_ground", "nature_reserve"},
+    "landuse": {"grass", "forest", "cemetery", "meadow", "farmland", "allotments",
+                "recreation_ground", "village_green", "orchard"},
+    "natural": {"wood", "heath", "scrub", "grassland"},
+}
 
+# Approximate positions (lat, lon). Landmarks show when within a few tiles.
 LANDMARKS = [
-    ("Brandenburger Tor", 52.5163, 13.3777),
-    ("Reichstag", 52.5186, 13.3762),
-    ("Kanzleramt", 52.5202, 13.3690),
-    ("Hauptbahnhof", 52.5251, 13.3694),
-    ("Charite", 52.5246, 13.3780),
-    ("Siegessaeule", 52.5145, 13.3501),
-    ("Tiergarten", 52.5140, 13.3610),
-    ("Kulturforum", 52.5094, 13.3683),
-    ("Potsdamer Platz", 52.5096, 13.3759),
-    ("Holocaust Memorial", 52.5139, 13.3787),
-    ("Unter den Linden", 52.5170, 13.3880),
-    ("Friedrichstrasse", 52.5202, 13.3870),
-    ("Oranienburger Tor", 52.5276, 13.3878),
-    ("Gendarmenmarkt", 52.5138, 13.3927),
-    ("Checkpoint Charlie", 52.5075, 13.3904),
-    ("Anhalter Bahnhof", 52.5034, 13.3818),
-    ("Spittelmarkt", 52.5114, 13.4040),
-    ("Museumsinsel", 52.5169, 13.4019),
-    ("Berliner Dom", 52.5191, 13.4010),
-    ("Hackescher Markt", 52.5225, 13.4023),
-    ("Rosenthaler Platz", 52.5297, 13.4014),
-    ("Nikolaiviertel", 52.5168, 13.4069),
-    ("Rotes Rathaus", 52.5185, 13.4083),
-    ("Fernsehturm", 52.5208, 13.4094),
-    ("Alexanderplatz", 52.5219, 13.4132),
-    ("Jannowitzbruecke", 52.5150, 13.4180),
-    ("Karl-Marx-Allee", 52.5200, 13.4250),
+    ("Brandenburger Tor", 52.5163, 13.3777), ("Reichstag", 52.5186, 13.3762),
+    ("Kanzleramt", 52.5202, 13.3690), ("Hauptbahnhof", 52.5251, 13.3694),
+    ("Charite", 52.5246, 13.3780), ("Siegessaeule", 52.5145, 13.3501),
+    ("Schloss Bellevue", 52.5172, 13.3533), ("Kulturforum", 52.5094, 13.3683),
+    ("Potsdamer Platz", 52.5096, 13.3759), ("Holocaust Memorial", 52.5139, 13.3787),
+    ("Unter den Linden", 52.5170, 13.3880), ("Friedrichstrasse", 52.5202, 13.3870),
+    ("Oranienburger Tor", 52.5276, 13.3878), ("Gendarmenmarkt", 52.5138, 13.3927),
+    ("Checkpoint Charlie", 52.5075, 13.3904), ("Anhalter Bahnhof", 52.5034, 13.3818),
+    ("Spittelmarkt", 52.5114, 13.4040), ("Museumsinsel", 52.5169, 13.4019),
+    ("Berliner Dom", 52.5191, 13.4010), ("Hackescher Markt", 52.5225, 13.4023),
+    ("Rosenthaler Platz", 52.5297, 13.4014), ("Nikolaiviertel", 52.5168, 13.4069),
+    ("Rotes Rathaus", 52.5185, 13.4083), ("Fernsehturm", 52.5208, 13.4094),
+    ("Alexanderplatz", 52.5219, 13.4132), ("Jannowitzbruecke", 52.5150, 13.4180),
+    ("Karl-Marx-Allee", 52.5200, 13.4250), ("Ostbahnhof", 52.5108, 13.4348),
+    ("East Side Gallery", 52.5050, 13.4397), ("Oberbaumbruecke", 52.5019, 13.4456),
+    ("Warschauer Strasse", 52.5055, 13.4490), ("Kottbusser Tor", 52.4990, 13.4180),
+    ("Hermannplatz", 52.4870, 13.4245), ("Viktoriapark", 52.4875, 13.3820),
+    ("Tempelhofer Feld", 52.4730, 13.4030), ("Flughafen Tempelhof", 52.4830, 13.3890),
+    ("Suedkreuz", 52.4755, 13.3655), ("Treptower Park", 52.4880, 13.4700),
+    ("Mauerpark", 52.5430, 13.4025), ("Volkspark Friedrichshain", 52.5280, 13.4350),
+    ("Zoologischer Garten", 52.5070, 13.3320), ("Gedaechtniskirche", 52.5048, 13.3350),
+    ("Kurfuerstendamm", 52.5030, 13.3290), ("KaDeWe", 52.5015, 13.3410),
+    ("Schloss Charlottenburg", 52.5209, 13.2957), ("Funkturm", 52.5050, 13.2780),
+    ("Olympiastadion", 52.5147, 13.2395), ("Teufelsberg", 52.4975, 13.2410),
+    ("Spandauer Zitadelle", 52.5410, 13.2120), ("Ex-Flughafen Tegel", 52.5597, 13.2877),
+    ("Botanischer Garten", 52.4550, 13.3050), ("Strandbad Wannsee", 52.4385, 13.1790),
+    ("Pfaueninsel", 52.4335, 13.1300), ("Gaerten der Welt", 52.5390, 13.5770),
+    ("Schloss Koepenick", 52.4440, 13.5730), ("BER Airport", 52.3667, 13.5033),
+    ("BER Terminal 1", 52.3644, 13.5101),
 ]
+
+# District centers; shown when no landmark is close.
+DISTRICTS = [
+    ("Mitte", 52.520, 13.400), ("Moabit", 52.528, 13.340), ("Wedding", 52.550, 13.360),
+    ("Gesundbrunnen", 52.548, 13.388), ("Prenzlauer Berg", 52.539, 13.424),
+    ("Friedrichshain", 52.515, 13.454), ("Kreuzberg", 52.498, 13.403),
+    ("Neukoelln", 52.480, 13.435), ("Tempelhof", 52.466, 13.385),
+    ("Schoeneberg", 52.483, 13.354), ("Charlottenburg", 52.516, 13.305),
+    ("Wilmersdorf", 52.487, 13.315), ("Westend", 52.515, 13.262), ("Spandau", 52.536, 13.200),
+    ("Siemensstadt", 52.540, 13.265), ("Reinickendorf", 52.590, 13.330), ("Tegel", 52.587, 13.285),
+    ("Frohnau", 52.635, 13.290), ("Heiligensee", 52.615, 13.230), ("Pankow", 52.570, 13.405),
+    ("Buch", 52.630, 13.495), ("Weissensee", 52.554, 13.465),
+    ("Hohenschoenhausen", 52.565, 13.505), ("Lichtenberg", 52.515, 13.500),
+    ("Marzahn", 52.545, 13.565), ("Hellersdorf", 52.535, 13.605), ("Kaulsdorf", 52.510, 13.590),
+    ("Mahlsdorf", 52.505, 13.620), ("Koepenick", 52.445, 13.575),
+    ("Friedrichshagen", 52.455, 13.625), ("Mueggelsee", 52.437, 13.645),
+    ("Mueggelheim", 52.410, 13.665), ("Treptow", 52.490, 13.470), ("Adlershof", 52.435, 13.540),
+    ("Johannisthal", 52.445, 13.505), ("Gruenau", 52.415, 13.575),
+    ("Schmoeckwitz", 52.375, 13.640), ("Rudow", 52.420, 13.495), ("Britz", 52.445, 13.435),
+    ("Buckow", 52.420, 13.435), ("Mariendorf", 52.440, 13.385), ("Marienfelde", 52.420, 13.365),
+    ("Lichtenrade", 52.390, 13.405), ("Steglitz", 52.457, 13.320),
+    ("Lichterfelde", 52.430, 13.305), ("Dahlem", 52.458, 13.290), ("Zehlendorf", 52.435, 13.260),
+    ("Grunewald", 52.480, 13.250), ("Wannsee", 52.420, 13.165), ("Gatow", 52.480, 13.185),
+    ("Kladow", 52.455, 13.145), ("Schoenefeld", 52.385, 13.530),
+    ("Flughafen BER", 52.362, 13.500),
+]
+LANDMARK_RADIUS = 9
+DISTRICT_RADIUS = 90
+
 START = (52.5163, 13.3790)
 WEAPON_SPOTS = ["Checkpoint Charlie", "Alexanderplatz", "Hauptbahnhof", "Potsdamer Platz",
-                "Hackescher Markt"]
+                "Hackescher Markt", "Kottbusser Tor", "Hermannplatz", "Kurfuerstendamm",
+                "Olympiastadion", "Spandauer Zitadelle", "Gaerten der Welt", "BER Terminal 1"]
+PLANE_NEAR = "BER Terminal 1"
+MAX_PLANES = 8
 
 
 def project(lat, lon, scale):
-    x = (lon - W) / (E - W) * TILES_W * scale
-    y = (N - lat) / (N - S) * TILES_H * scale
-    return x, y
+    return ((lon - W) / (E - W) * TILES_W * scale, (N - lat) / (N - S) * TILES_H * scale)
 
 
-def load(chunk_dir):
-    ways, rels, need = {}, {}, set()
-    files = sorted(glob.glob(os.path.join(chunk_dir, "*.osm")))
-    for path in files:
-        for _, el in ET.iterparse(path):
-            if el.tag == "way":
-                tags = {t.get("k"): t.get("v") for t in el.findall("tag")}
-                nds = [int(n.get("ref")) for n in el.findall("nd")]
-                ways[int(el.get("id"))] = (tags, nds)
-                el.clear()
-            elif el.tag == "relation":
-                tags = {t.get("k"): t.get("v") for t in el.findall("tag")}
-                mem = [(m.get("role"), int(m.get("ref"))) for m in el.findall("member")
-                       if m.get("type") == "way"]
-                rels[int(el.get("id"))] = (tags, mem)
-                el.clear()
-    for tags, nds in ways.values():
-        need.update(nds)
-    nodes = {}
-    for path in files:
-        for _, el in ET.iterparse(path):
-            if el.tag == "node":
-                nid = int(el.get("id"))
-                if nid in need:
-                    nodes[nid] = (float(el.get("lat")), float(el.get("lon")))
-                el.clear()
-    return nodes, ways, rels
+def tile_of(lat, lon):
+    x, y = project(lat, lon, 1)
+    return int(x), int(y)
 
 
-def coords(nodes, nds, scale):
-    return [project(*nodes[n], scale) for n in nds if n in nodes]
+def is_green(tags):
+    return any(tags.get(k) in v for k, v in GREEN.items())
 
 
-def is_park(tags):
-    return any(tags.get(k) == v for k, v in PARK_TAGS)
-
-
-def is_water_area(tags):
-    return tags.get("natural") == "water" or tags.get("waterway") == "riverbank"
-
-
-def assemble_rings(ways, members):
-    segs = [list(ways[w][1]) for w in members if w in ways]
-    rings = []
-    while segs:
-        ring = segs.pop(0)
-        changed = True
-        while ring[0] != ring[-1] and changed:
-            changed = False
-            for i, s in enumerate(segs):
-                if s[0] == ring[-1]:
-                    ring += s[1:]
-                elif s[-1] == ring[-1]:
-                    ring += s[::-1][1:]
-                elif s[-1] == ring[0]:
-                    ring = s[:-1] + ring
-                elif s[0] == ring[0]:
-                    ring = s[::-1][:-1] + ring
-                else:
-                    continue
-                segs.pop(i)
-                changed = True
-                break
-        rings.append(ring)
-    return rings
-
-
-def area_mask(nodes, ways, rels, pred):
-    size = (TILES_W * SS, TILES_H * SS)
-    mask = Image.new("L", size, 0)
-    d = ImageDraw.Draw(mask)
-    for tags, nds in ways.values():
-        if pred(tags) and len(nds) > 3 and nds[0] == nds[-1]:
-            pts = coords(nodes, nds, SS)
-            if len(pts) > 2:
-                d.polygon(pts, fill=255)
-    for tags, mem in rels.values():
-        if tags.get("type") != "multipolygon" or not pred(tags):
-            continue
-        rel = Image.new("L", size, 0)
-        rd = ImageDraw.Draw(rel)
-        for role in ("outer", "inner"):
-            for ring in assemble_rings(ways, [w for r, w in mem if r == role]):
-                pts = coords(nodes, ring, SS)
-                if len(pts) > 2:
-                    rd.polygon(pts, fill=255 if role == "outer" else 0)
-        mask.paste(255, (0, 0), rel)
-    return mask
-
-
-def coverage(mask):
-    small = mask.resize((TILES_W, TILES_H), Image.BOX)
-    return small.load()
-
-
-def line_mask(nodes, ways, pred, width_fn):
-    mask = Image.new("L", (TILES_W, TILES_H), 0)
-    d = ImageDraw.Draw(mask)
-    for tags, nds in ways.values():
-        if not pred(tags):
-            continue
-        pts = coords(nodes, nds, 1)
-        if len(pts) > 1:
-            w = width_fn(tags)
-            d.line(pts, fill=255, width=w)
-            if w > 1:
-                for x, y in pts:
-                    d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=255)
-    return mask.load()
+def aeroway(tags):
+    return tags.get("aeroway") or tags.get("disused:aeroway") or tags.get("abandoned:aeroway")
 
 
 def surface(tags):
     return tags.get("tunnel") in (None, "no") and not tags.get("layer", "0").startswith("-")
 
 
-def build(chunk_dir):
-    nodes, ways, rels = load(chunk_dir)
-    print(f"{len(nodes)} nodes, {len(ways)} ways, {len(rels)} relations", file=sys.stderr)
+class Raster:
+    def __init__(self):
+        big = (TILES_W * SS, TILES_H * SS)
+        small = (TILES_W, TILES_H)
+        self.areas = {k: Image.new("L", big, 0) for k in
+                      ("green", "water", "plaza", "aerodrome", "apron", "airbldg")}
+        self.lines = {k: Image.new("L", small, 0) for k in
+                      ("major", "minor", "foot", "runway", "taxiway")}
+        self.adraw = {k: ImageDraw.Draw(v) for k, v in self.areas.items()}
+        self.ldraw = {k: ImageDraw.Draw(v) for k, v in self.lines.items()}
+        self.river = ImageDraw.Draw(self.areas["water"])
+        self.aero_boxes = []
 
-    grid = [[T_BUILDING] * TILES_W for _ in range(TILES_H)]
+    def area(self, kind, outer_inner):
+        d = self.adraw[kind]
+        for outer, inners in outer_inner:
+            if len(outer) > 2:
+                d.polygon(outer, fill=255)
+            for inner in inners:
+                if len(inner) > 2:
+                    d.polygon(inner, fill=0)
 
-    park = coverage(area_mask(nodes, ways, rels, is_park))
-    water_m = area_mask(nodes, ways, rels, is_water_area)
-    wd = ImageDraw.Draw(water_m)
-    for tags, nds in ways.values():
+    def line(self, kind, pts, width):
+        if len(pts) < 2:
+            return
+        d = self.ldraw[kind]
+        d.line(pts, fill=255, width=width)
+        if width > 1:
+            for x, y in pts:
+                d.ellipse([x - width / 2, y - width / 2, x + width / 2, y + width / 2], fill=255)
+
+
+def in_bbox(lat, lon, margin=0.02):
+    return S - margin <= lat <= N + margin and W - margin <= lon <= E + margin
+
+
+def read(pbf, r):
+    fp = (osmium.FileProcessor(pbf)
+          .with_locations()
+          .with_areas(osmium.filter.KeyFilter("natural", "leisure", "landuse", "waterway",
+                                              "aeroway", "highway", "place", "building"))
+          .with_filter(osmium.filter.EntityFilter(osmium.osm.WAY | osmium.osm.AREA)))
+    buildings = []
+    for obj in fp:
+        tags = dict(obj.tags)
+        if obj.is_area():
+            first = next(iter(obj.outer_rings()), None)
+            first = list(first) if first is not None else []
+            if not first or not in_bbox(first[0].lat, first[0].lon, 0.3):
+                continue
+            rings = [([project(n.lat, n.lon, SS) for n in o],
+                      [[project(n.lat, n.lon, SS) for n in i] for i in obj.inner_rings(o)])
+                     for o in obj.outer_rings()]
+            if tags.get("aeroway") == "aerodrome":
+                r.area("aerodrome", rings)
+                xs = [p[0] for o, _ in rings for p in o]
+                ys = [p[1] for o, _ in rings for p in o]
+                r.aero_boxes.append((min(xs), min(ys), max(xs), max(ys)))
+            elif aeroway(tags) == "apron":
+                r.area("apron", rings)
+            elif tags.get("natural") == "water" or tags.get("waterway") == "riverbank":
+                r.area("water", rings)
+            elif tags.get("highway") == "pedestrian" or tags.get("place") == "square":
+                r.area("plaza", rings)
+            elif "building" in tags:
+                buildings.append(rings)
+            elif is_green(tags):
+                r.area("green", rings)
+            continue
+
+        nodes = [n for n in obj.nodes if n.location.valid()]
+        if not nodes or not any(in_bbox(n.lat, n.lon) for n in nodes[::8] + nodes[-1:]):
+            continue
+        pts = [project(n.lat, n.lon, 1) for n in nodes]
+        if not surface(tags):
+            continue
+        hw = tags.get("highway")
+        aw = aeroway(tags)
         ww = tags.get("waterway")
-        if ww in ("river", "canal") and surface(tags):
-            pts = coords(nodes, nds, SS)
-            if len(pts) > 1:
-                wd.line(pts, fill=255, width=SS if ww == "river" else SS // 2)
-    water = coverage(water_m)
-    plaza = coverage(area_mask(
-        nodes, ways, rels,
-        lambda t: t.get("highway") == "pedestrian" or t.get("place") == "square"))
+        if hw in MAJOR:
+            r.line("major", pts, 2)
+        elif hw in MINOR:
+            r.line("minor", pts, 1)
+        elif hw == "pedestrian" and tags.get("area") != "yes":
+            r.line("foot", pts, 1)
+        elif aw == "runway":
+            r.line("runway", pts, 3)
+        elif aw == "taxiway":
+            r.line("taxiway", pts, 1)
+        elif ww in ("river", "canal"):
+            spts = [(x * SS, y * SS) for x, y in pts]
+            r.river.line(spts, fill=255, width=SS if ww == "river" else SS // 2)
 
+    # Terminals and hangars stay solid inside the airport grass.
+    for rings in buildings:
+        xs = [p[0] for o, _ in rings for p in o]
+        ys = [p[1] for o, _ in rings for p in o]
+        for x0, y0, x1, y1 in r.aero_boxes:
+            if min(xs) < x1 and max(xs) > x0 and min(ys) < y1 and max(ys) > y0:
+                r.area("airbldg", rings)
+                break
+
+
+def classify(r):
+    cov = {k: v.resize((TILES_W, TILES_H), Image.BOX).load() for k, v in r.areas.items()}
+    lines = {k: v.load() for k, v in r.lines.items()}
+    grid = [bytearray([T_BUILDING]) * TILES_W for _ in range(TILES_H)]
     for y in range(TILES_H):
+        row = grid[y]
         for x in range(TILES_W):
-            if water[x, y] >= 80:
-                grid[y][x] = T_WATER
-            elif park[x, y] >= 128:
-                grid[y][x] = T_PARK
-            elif plaza[x, y] >= 96:
-                grid[y][x] = T_FOOT
+            t = T_BUILDING
+            if cov["aerodrome"][x, y] >= 128:
+                t = T_PARK
+            if cov["water"][x, y] >= 80:
+                t = T_WATER
+            elif cov["green"][x, y] >= 128:
+                t = T_PARK
+            elif cov["plaza"][x, y] >= 96:
+                t = T_FOOT
+            if cov["apron"][x, y] >= 128:
+                t = T_APRON
+            if cov["airbldg"][x, y] >= 128:
+                t = T_BUILDING
+            if lines["runway"][x, y]:
+                t = T_RUNWAY
+            elif lines["taxiway"][x, y]:
+                t = T_APRON
+            if lines["major"][x, y]:
+                t = T_ROAD
+            elif lines["minor"][x, y]:
+                t = T_STREET
+            elif lines["foot"][x, y] and t != T_RUNWAY:
+                t = T_FOOT
+            row[x] = t
 
-    def hw(t):
-        return t.get("highway") if surface(t) else None
-
-    foot = line_mask(nodes, ways, lambda t: hw(t) == "pedestrian" and t.get("area") != "yes",
-                     lambda t: 1)
-    minor = line_mask(nodes, ways, lambda t: hw(t) in MINOR, lambda t: 1)
-    major = line_mask(nodes, ways, lambda t: hw(t) in MAJOR, lambda t: 2)
-
-    for y in range(TILES_H):
-        for x in range(TILES_W):
-            if major[x, y]:
-                grid[y][x] = T_ROAD
-            elif minor[x, y]:
-                grid[y][x] = T_STREET
-            elif foot[x, y]:
-                grid[y][x] = T_FOOT
-
-    # Movement is axis-aligned, so diagonal-only road links must get an orthogonal step.
-    def drivable(v):
-        return v in (T_ROAD, T_STREET, T_FOOT)
-
+    drivable = {T_ROAD, T_STREET, T_FOOT, T_RUNWAY, T_APRON}
+    # Movement is axis-aligned, so diagonal-only links get an orthogonal step.
     for y in range(TILES_H - 1):
         for x in range(TILES_W - 1):
             a, b = grid[y][x], grid[y + 1][x + 1]
             c, d = grid[y][x + 1], grid[y + 1][x]
-            if drivable(a) and drivable(b) and not drivable(c) and not drivable(d):
+            if a in drivable and b in drivable and c not in drivable and d not in drivable:
                 grid[y][x + 1] = a if a != T_FOOT else b
-            if drivable(c) and drivable(d) and not drivable(a) and not drivable(b):
+            if c in drivable and d in drivable and a not in drivable and b not in drivable:
                 grid[y][x] = c if c != T_FOOT else d
 
-    # Sidewalks between big roads and buildings.
-    for y in range(TILES_H):
-        for x in range(TILES_W):
-            if grid[y][x] != T_BUILDING:
-                continue
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                nx, ny = x + dx, y + dy
-                if 0 <= nx < TILES_W and 0 <= ny < TILES_H and grid[ny][nx] == T_ROAD:
-                    grid[y][x] = T_FOOT
-                    break
+    for y in range(1, TILES_H - 1):
+        for x in range(1, TILES_W - 1):
+            if grid[y][x] == T_BUILDING and T_ROAD in (
+                    grid[y][x - 1], grid[y][x + 1], grid[y - 1][x], grid[y + 1][x]):
+                grid[y][x] = T_FOOT
 
-    # Water border keeps everything inside the map.
     for x in range(TILES_W):
         grid[0][x] = grid[TILES_H - 1][x] = T_WATER
     for y in range(TILES_H):
@@ -261,80 +287,142 @@ def build(chunk_dir):
     return grid
 
 
-def nearest(grid, tx, ty, ok):
-    best = None
-    for y in range(TILES_H):
-        for x in range(TILES_W):
-            if grid[y][x] in ok:
-                d = (x - tx) ** 2 + (y - ty) ** 2
-                if best is None or d < best[0]:
-                    best = (d, x, y)
-    return best[1], best[2]
+def nearest(grid, tx, ty, ok, max_r=60):
+    for rad in range(max_r):
+        best = None
+        for y in range(max(0, ty - rad), min(TILES_H, ty + rad + 1)):
+            for x in range(max(0, tx - rad), min(TILES_W, tx + rad + 1)):
+                if grid[y][x] in ok:
+                    d = (x - tx) ** 2 + (y - ty) ** 2
+                    if best is None or d < best[0]:
+                        best = (d, x, y)
+        if best:
+            return best[1], best[2]
+    raise ValueError(f"no tile of {ok} near {tx},{ty}")
 
 
-def landmark_tile(lat, lon):
-    x, y = project(lat, lon, 1)
-    return int(x), int(y)
+def planes(grid, tx, ty):
+    spots = []
+    for rad in range(1, 40):
+        for y in range(ty - rad, ty + rad + 1):
+            for x in range(tx - rad, tx + rad + 1):
+                if max(abs(x - tx), abs(y - ty)) != rad or not (2 <= x < TILES_W - 2 and 2 <= y < TILES_H - 2):
+                    continue
+                block = all(grid[y + j][x + i] == T_APRON for j in (-1, 0, 1) for i in (-1, 0, 1))
+                if block and all((x - a) ** 2 + (y - b) ** 2 >= 25 for a, b in spots):
+                    spots.append((x, y))
+                    if len(spots) == MAX_PLANES:
+                        return spots
+    return spots
 
 
-def write(grid, out_dir):
-    flat = [grid[y][x] for y in range(TILES_H) for x in range(TILES_W)]
-    packed = bytes(flat[i] | (flat[i + 1] << 4) for i in range(0, len(flat), 2))
+def encode_chunk(grid, cx, cy):
+    tiles = [grid[cy * CHUNK + j][cx * CHUNK + i] for j in range(CHUNK) for i in range(CHUNK)]
+    out = bytearray()
+    i = 0
+    while i < len(tiles):
+        run = 1
+        while i + run < len(tiles) and tiles[i + run] == tiles[i] and run < 255:
+            run += 1
+        out += bytes((run, tiles[i]))
+        i += run
+    return bytes(out)
 
-    sx, sy = nearest(grid, *landmark_tile(*START), (T_ROAD, T_STREET, T_FOOT))
-    lm = {name: landmark_tile(lat, lon) for name, lat, lon in LANDMARKS}
+
+def write_map(grid, path):
+    cw, ch = TILES_W // CHUNK, TILES_H // CHUNK
+    chunks = [encode_chunk(grid, cx, cy) for cy in range(ch) for cx in range(cw)]
+    header = struct.pack("<4sHHHH", b"GTFM", 1, TILES_W, TILES_H, CHUNK)
+    offset = len(header) + 4 * (len(chunks) + 1)
+    index = []
+    for c in chunks:
+        index.append(offset)
+        offset += len(c)
+    index.append(offset)
+    with open(path, "wb") as f:
+        f.write(header)
+        f.write(struct.pack(f"<{len(index)}I", *index))
+        for c in chunks:
+            f.write(c)
+    return offset
+
+
+def c_places(f, name, places, radius):
+    f.write(f"const GTFPlace {name}[] = {{\n")
+    for n, lat, lon in places:
+        x, y = tile_of(lat, lon)
+        f.write(f'    {{{x}, {y}, {radius}, "{n}"}},\n')
+    f.write("};\n\n")
+
+
+def write_c(grid, root):
+    sx, sy = nearest(grid, *tile_of(*START), (T_ROAD, T_STREET, T_FOOT))
+    lm = {n: tile_of(lat, lon) for n, lat, lon in LANDMARKS}
     weapons = [nearest(grid, *lm[n], (T_FOOT, T_STREET)) for n in WEAPON_SPOTS]
+    plane_spots = planes(grid, *lm[PLANE_NEAR])
 
-    with open(os.path.join(out_dir, "gtf_map_data.h"), "w") as f:
+    with open(os.path.join(root, "gtf_map_data.h"), "w") as f:
         f.write("// Generated by tools/gen_berlin_map.py. Do not edit.\n")
         f.write("// Map data (c) OpenStreetMap contributors, ODbL 1.0.\n")
         f.write("#pragma once\n\n#include <stdint.h>\n\n")
         f.write(f"#define GTF_MAP_TILES_W {TILES_W}\n#define GTF_MAP_TILES_H {TILES_H}\n")
+        f.write(f"#define GTF_MAP_CHUNK {CHUNK}\n")
         f.write(f"#define GTF_START_TX {sx}\n#define GTF_START_TY {sy}\n")
         f.write(f"#define GTF_LANDMARK_COUNT {len(LANDMARKS)}\n")
-        f.write(f"#define GTF_WEAPON_COUNT {len(weapons)}\n\n")
-        f.write("typedef struct {\n    uint8_t tx, ty;\n    const char* name;\n} GTFLandmark;\n\n")
-        f.write("typedef struct {\n    uint8_t tx, ty;\n} GTFSpot;\n\n")
-        f.write("extern const uint8_t gtf_map_tiles[];\n")
-        f.write("extern const GTFLandmark gtf_landmarks[GTF_LANDMARK_COUNT];\n")
+        f.write(f"#define GTF_DISTRICT_COUNT {len(DISTRICTS)}\n")
+        f.write(f"#define GTF_WEAPON_COUNT {len(weapons)}\n")
+        f.write(f"#define GTF_PLANE_COUNT {len(plane_spots)}\n\n")
+        f.write("typedef struct {\n    uint16_t tx, ty;\n    uint8_t radius;\n    const char* name;\n} GTFPlace;\n\n")
+        f.write("typedef struct {\n    uint16_t tx, ty;\n} GTFSpot;\n\n")
+        f.write("extern const GTFPlace gtf_landmarks[GTF_LANDMARK_COUNT];\n")
+        f.write("extern const GTFPlace gtf_districts[GTF_DISTRICT_COUNT];\n")
         f.write("extern const GTFSpot gtf_weapon_spots[GTF_WEAPON_COUNT];\n")
+        f.write("extern const GTFSpot gtf_plane_spots[GTF_PLANE_COUNT];\n")
 
-    with open(os.path.join(out_dir, "gtf_map_data.c"), "w") as f:
+    with open(os.path.join(root, "gtf_map_data.c"), "w") as f:
         f.write("// Generated by tools/gen_berlin_map.py. Do not edit.\n")
         f.write("// Map data (c) OpenStreetMap contributors, ODbL 1.0.\n")
         f.write('#include "gtf_map_data.h"\n\n')
-        f.write("const uint8_t gtf_map_tiles[] = {\n")
-        for i in range(0, len(packed), 24):
-            f.write("    " + ",".join(f"0x{b:02x}" for b in packed[i:i + 24]) + ",\n")
-        f.write("};\n\nconst GTFLandmark gtf_landmarks[GTF_LANDMARK_COUNT] = {\n")
-        for name, _, _ in LANDMARKS:
-            x, y = lm[name]
-            f.write(f'    {{{x}, {y}, "{name}"}},\n')
-        f.write("};\n\nconst GTFSpot gtf_weapon_spots[GTF_WEAPON_COUNT] = {\n")
-        for x, y in weapons:
-            f.write(f"    {{{x}, {y}}},\n")
-        f.write("};\n")
+        c_places(f, "gtf_landmarks", LANDMARKS, LANDMARK_RADIUS)
+        c_places(f, "gtf_districts", DISTRICTS, DISTRICT_RADIUS)
+        for name, spots in (("gtf_weapon_spots", weapons), ("gtf_plane_spots", plane_spots)):
+            f.write(f"const GTFSpot {name}[] = {{\n")
+            for x, y in spots:
+                f.write(f"    {{{x}, {y}}},\n")
+            f.write("};\n\n")
 
 
-def preview(grid, path):
-    colors = {T_BUILDING: (90, 90, 90), T_ROAD: (255, 255, 255), T_STREET: (200, 200, 200),
-              T_FOOT: (230, 200, 150), T_PARK: (60, 160, 60), T_WATER: (40, 90, 200)}
+COLORS = {T_BUILDING: (90, 90, 90), T_ROAD: (255, 255, 255), T_STREET: (200, 200, 200),
+          T_FOOT: (230, 200, 150), T_PARK: (60, 160, 60), T_WATER: (40, 90, 200),
+          T_RUNWAY: (20, 20, 20), T_APRON: (150, 150, 190)}
+
+
+def preview(grid, out_dir):
     img = Image.new("RGB", (TILES_W, TILES_H))
     px = img.load()
     for y in range(TILES_H):
+        row = grid[y]
         for x in range(TILES_W):
-            px[x, y] = colors[grid[y][x]]
-    img = img.resize((TILES_W * 4, TILES_H * 4), Image.NEAREST)
-    d = ImageDraw.Draw(img)
-    for name, lat, lon in LANDMARKS:
-        x, y = landmark_tile(lat, lon)
-        d.rectangle([x * 4, y * 4, x * 4 + 3, y * 4 + 3], fill=(255, 0, 0))
-        d.text((x * 4 + 5, y * 4 - 4), name, fill=(255, 0, 0))
-    img.save(path)
+            px[x, y] = COLORS[row[x]]
+    full = img.copy()
+    d = ImageDraw.Draw(full)
+    for n, lat, lon in DISTRICTS:
+        x, y = tile_of(lat, lon)
+        d.text((x - 3 * len(n), y - 5), n, fill=(200, 0, 0))
+    full.save(os.path.join(out_dir, "berlin_map.png"))
+    bx, by = tile_of(52.366, 13.505)
+    img.crop((bx - 110, by - 60, bx + 110, by + 60)).resize((880, 480), Image.NEAREST).save(
+        os.path.join(out_dir, "ber_airport.png"))
 
 
 if __name__ == "__main__":
-    g = build(sys.argv[1])
-    write(g, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    raster = Raster()
+    read(sys.argv[1], raster)
+    grid = classify(raster)
+    os.makedirs(os.path.join(root, "files"), exist_ok=True)
+    size = write_map(grid, os.path.join(root, "files", "berlin.gtfmap"))
+    print(f"map: {TILES_W}x{TILES_H} tiles, {size} bytes", file=sys.stderr)
+    write_c(grid, root)
     if len(sys.argv) > 2:
-        preview(g, sys.argv[2])
+        preview(grid, sys.argv[2])

@@ -18,7 +18,11 @@ static bool is_building(TileType t) {
 
 static bool is_not_lane_edge(TileType t) {
     // Curbs are drawn between lanes and buildings or water, not toward sidewalks.
-    return is_lane(t) || t == TileFoot || t == TilePark;
+    return is_lane(t) || t == TileFoot || t == TilePark || t == TileApron || t == TileRunway;
+}
+
+static bool is_runway(TileType t) {
+    return t == TileRunway;
 }
 
 static void draw_tile(Canvas* canvas, int sx, int sy, int tx, int ty, TileType type) {
@@ -69,7 +73,31 @@ static void draw_tile(Canvas* canvas, int sx, int sy, int tx, int ty, TileType t
         }
         canvas_set_color(canvas, ColorBlack);
         break;
+    case TileRunway:
+        draw_edges(canvas, sx, sy, tx, ty, is_runway);
+        if((tx + ty) % 3 == 0) canvas_draw_box(canvas, sx + 3, sy + 3, 2, 2);
+        break;
+    case TileApron:
+        canvas_draw_dot(canvas, sx + 1, sy + 2);
+        canvas_draw_dot(canvas, sx + 5, sy + 2);
+        canvas_draw_dot(canvas, sx + 3, sy + 6);
+        canvas_draw_dot(canvas, sx + 7, sy + 6);
+        break;
     }
+}
+
+static void draw_plane(Canvas* canvas, int sx, int sy) {
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_box(canvas, sx - 2, sy - 8, 5, 17);
+    canvas_draw_box(canvas, sx - 8, sy - 3, 17, 5);
+    canvas_draw_box(canvas, sx - 4, sy + 4, 9, 4);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, sx - 1, sy - 7, 3, 15);
+    canvas_draw_box(canvas, sx - 7, sy - 2, 15, 3);
+    canvas_draw_box(canvas, sx - 3, sy + 5, 7, 2);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_dot(canvas, sx, sy - 6);
+    canvas_set_color(canvas, ColorBlack);
 }
 
 static void draw_player_on_foot(Canvas* canvas, int sx, int sy, Direction dir) {
@@ -245,6 +273,17 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         return;
     }
 
+    if(game->state == GameStateNoMap) {
+        canvas_set_color(canvas, ColorBlack);
+        canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str_aligned(canvas, 64, 16, AlignCenter, AlignCenter, "Map file missing");
+        canvas_set_font(canvas, FontSecondary);
+        canvas_draw_str_aligned(canvas, 64, 32, AlignCenter, AlignCenter, "Reinstall gtf.fap so it can");
+        canvas_draw_str_aligned(canvas, 64, 42, AlignCenter, AlignCenter, "unpack berlin.gtfmap");
+        canvas_draw_str_aligned(canvas, 64, 56, AlignCenter, AlignCenter, "Back to exit");
+        return;
+    }
+
     if(game->state == GameStateDead || game->state == GameStateBusted) {
         canvas_set_color(canvas, ColorBlack);
         canvas_set_font(canvas, FontPrimary);
@@ -265,6 +304,14 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
     for(int ty = cam_y / TILE_SIZE; ty <= (cam_y + SCREEN_H) / TILE_SIZE; ty++) {
         for(int tx = cam_x / TILE_SIZE; tx <= (cam_x + SCREEN_W) / TILE_SIZE; tx++) {
             draw_tile(canvas, tx * TILE_SIZE - cam_x, ty * TILE_SIZE - cam_y, tx, ty, gtf_get_tile(tx, ty));
+        }
+    }
+
+    for(int i = 0; i < GTF_PLANE_COUNT; i++) {
+        int sx = gtf_plane_spots[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;
+        int sy = gtf_plane_spots[i].ty * TILE_SIZE + TILE_SIZE / 2 - cam_y;
+        if(sx > -10 && sx < SCREEN_W + 10 && sy > -10 && sy < SCREEN_H + 10) {
+            draw_plane(canvas, sx, sy);
         }
     }
 

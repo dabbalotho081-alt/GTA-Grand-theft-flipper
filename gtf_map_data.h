@@ -4,22 +4,27 @@
 
 #include <stdint.h>
 
-#define GTF_MAP_TILES_W 192
-#define GTF_MAP_TILES_H 120
-#define GTF_START_TX 69
-#define GTF_START_TY 54
-#define GTF_LANDMARK_COUNT 27
-#define GTF_WEAPON_COUNT 5
+#define GTF_MAP_TILES_W 1664
+#define GTF_MAP_TILES_H 1376
+#define GTF_MAP_CHUNK 32
+#define GTF_START_TX 721
+#define GTF_START_TY 643
+#define GTF_LANDMARK_COUNT 57
+#define GTF_DISTRICT_COUNT 53
+#define GTF_WEAPON_COUNT 12
+#define GTF_PLANE_COUNT 8
 
 typedef struct {
-    uint8_t tx, ty;
+    uint16_t tx, ty;
+    uint8_t radius;
     const char* name;
-} GTFLandmark;
+} GTFPlace;
 
 typedef struct {
-    uint8_t tx, ty;
+    uint16_t tx, ty;
 } GTFSpot;
 
-extern const uint8_t gtf_map_tiles[];
-extern const GTFLandmark gtf_landmarks[GTF_LANDMARK_COUNT];
+extern const GTFPlace gtf_landmarks[GTF_LANDMARK_COUNT];
+extern const GTFPlace gtf_districts[GTF_DISTRICT_COUNT];
 extern const GTFSpot gtf_weapon_spots[GTF_WEAPON_COUNT];
+extern const GTFSpot gtf_plane_spots[GTF_PLANE_COUNT];

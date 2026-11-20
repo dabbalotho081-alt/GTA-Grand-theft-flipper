@@ -38,13 +38,13 @@
 #define WANTED_DECAY_TICKS 300
 #define WEAPON_RESPAWN_TICKS 600
 #define DESPAWN_DISTANCE 200
-#define AREA_NAME_RADIUS 9
 
 typedef enum {
     GameStateMenu,
     GameStatePlaying,
     GameStateDead,
     GameStateBusted,
+    GameStateNoMap,
 } GameState;
 
 typedef enum {
@@ -62,6 +62,8 @@ typedef enum {
     TileFoot = 3,
     TilePark = 4,
     TileWater = 5,
+    TileRunway = 6,
+    TileApron = 7,
 } TileType;
 
 typedef struct {
