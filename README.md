@@ -46,14 +46,57 @@ Terminal 1.
 | OK | Steal a nearby car, or shoot if armed | Get out |
 | Back | Pause menu | Get out |
 
+## Modes
+
+**Story mode** is an 8-mission campaign. Kai arrives at Hauptbahnhof broke, starts running jobs for
+Frau Lindner's kiosk empire, takes on the rival Ostkreuz crew, and ends up fleeing the city from BER.
+
+| # | Mission | Goal |
+|---|---------|------|
+| 1 | Welcome to Berlin | Walk from Hauptbahnhof to Rosenthaler Platz |
+| 2 | Wheels | Steal a car and drive it to Kottbusser Tor |
+| 3 | Hot Delivery | Package from Alexanderplatz to the East Side Gallery in 2 minutes |
+| 4 | Clean Getaway | Lose a 2-star chase, then hide at Tempelhofer Feld |
+| 5 | Turf War | Get a gun at Checkpoint Charlie and take out a dealer at Hermannplatz |
+| 6 | Ku'damm Run | Steal a car and reach the Ku'damm in 100 seconds |
+| 7 | Heat | Reach the Olympiastadion with 4 stars and a helicopter on you |
+| 8 | Last Flight | Escape to BER Terminal 1 with 5 stars and tanks |
+
+Each mission opens with a briefing. During play, an arrow points to the objective and a timer shows
+when one is running. If you fail, OK retries the mission. Progress is saved to the SD card, so the
+menu picks up where you left off.
+
+**Classic mode** is free roam: cause trouble anywhere in Berlin and run up your money.
+
 ## Gameplay
 
 - Steal cars and drive anywhere in Berlin, including onto the BER runways, while AI traffic follows the streets
-- **Wanted level** (1-5 stars) goes up when you steal cars, run people over, or shoot
-- Cops chase you on foot, then in cars from 3 stars, and shoot at you from 4 stars
 - You get **BUSTED** if a cop catches you on foot or in a stopped car, and **WASTED** if your health runs out
 - Stand in a park to heal
 - Wanted level goes down over time if you stay out of trouble
+
+### Pedestrians
+
+Pedestrians react to what they see and hear. They run away, with a "!" over their heads, when they:
+
+- see you carrying a gun nearby
+- see you hurt someone (they need line of sight, so a building blocks their view)
+- hear a gunshot or an explosion
+- get shot and survive (wounded people run more slowly)
+- see a car racing toward them
+
+### Wanted levels
+
+| Stars | Response |
+|-------|----------|
+| 1-2 | Cops on foot |
+| 3 | Cops in cars |
+| 4 | Cops shoot, and a **helicopter** circles you with a searchlight and fires over buildings |
+| 5 | A **tank** joins: it crushes traffic and fires exploding shells when it has a clear shot |
+
+The helicopter can be shot down with 6 hits and the tank with 12.
+
+The game opens with a loading screen with tips, which you can skip with OK.
 
 ## Graphics
 
@@ -71,6 +114,8 @@ The Flipper's screen is 128 x 64 pixels in black and white, so the game gets its
 Sprites are written as ASCII art in `tools/gen_sprites.py`, which generates `gtf_sprites.h`.
 
 ![Screenshots](docs/screenshots.png)
+
+![Story mode, helicopter and tank](docs/story.png)
 
 ## Building
 
@@ -117,6 +162,7 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── gtf.c                  # App entry point and main loop
 ├── gtf.h                  # Game structs and constants
 ├── gtf_game.c             # Game logic, AI, physics
+├── gtf_story.c/.h         # Story missions, briefings, save file
 ├── gtf_draw.c             # Rendering (map, sprites, HUD)
 ├── gtf_map.c/.h           # Streams map chunks from the SD card
 ├── gtf_map_data.c/.h      # Generated landmarks, districts, pickups, planes

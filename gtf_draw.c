@@ -1,6 +1,7 @@
 #include "gtf.h"
 #include "gtf_map.h"
 #include "gtf_sprites.h"
+#include "gtf_story.h"
 
 _Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
 
@@ -37,6 +38,51 @@ static void draw_sprite(Canvas* canvas, const GTFSprite* s, int cx, int cy) {
 
 static bool on_screen(int sx, int sy, int margin) {
     return sx > -margin && sx < SCREEN_W + margin && sy > -margin && sy < SCREEN_H + margin;
+}
+
+// Draws text with '\n' line breaks; returns the y below the last line.
+static int draw_lines(Canvas* canvas, int x, int y, const char* text, int line_h) {
+    char line[40];
+    while(*text) {
+        size_t n = strcspn(text, "\n");
+        if(n >= sizeof(line)) n = sizeof(line) - 1;
+        memcpy(line, text, n);
+        line[n] = '\0';
+        canvas_draw_str(canvas, x, y, line);
+        y += line_h;
+        text += n;
+        if(*text == '\n') text++;
+    }
+    return y;
+}
+
+// Solid arrow whose tip is at (x, y), pointing in dir.
+static void draw_arrow(Canvas* canvas, int x, int y, Direction dir, int size) {
+    for(int i = 0; i <= size; i++) {
+        switch(dir) {
+        case DirUp:
+            canvas_draw_line(canvas, x - i, y + i, x + i, y + i);
+            break;
+        case DirDown:
+            canvas_draw_line(canvas, x - i, y - i, x + i, y - i);
+            break;
+        case DirLeft:
+            canvas_draw_line(canvas, x + i, y - i, x + i, y + i);
+            break;
+        case DirRight:
+            canvas_draw_line(canvas, x - i, y - i, x - i, y + i);
+            break;
+        }
+    }
+}
+
+static void draw_outlined_arrow(Canvas* canvas, int x, int y, Direction dir, int size) {
+    canvas_set_color(canvas, ColorWhite);
+    static const int8_t ox[] = {0, 0, -1, 1};
+    static const int8_t oy[] = {-1, 1, 0, 0};
+    for(int d = 0; d < 4; d++) draw_arrow(canvas, x + ox[d], y + oy[d], dir, size + 1);
+    canvas_set_color(canvas, ColorBlack);
+    draw_arrow(canvas, x, y, dir, size);
 }
 
 static bool is_lane(TileType t) {
@@ -255,6 +301,19 @@ static void draw_particles(Canvas* canvas, GTFGame* game, int cam_x, int cam_y, 
             canvas_set_color(canvas, ColorBlack);
             canvas_draw_circle(canvas, sx, sy, 1 + (10 - p->ttl) / 4);
             break;
+        case ParticleExplosion: {
+            int r = 3 + (12 - p->ttl);
+            canvas_set_color(canvas, ColorWhite);
+            canvas_draw_disc(canvas, sx, sy, r + 1);
+            canvas_set_color(canvas, ColorBlack);
+            canvas_draw_circle(canvas, sx, sy, r);
+            if(p->ttl > 5) canvas_draw_disc(canvas, sx, sy, r / 2);
+            for(int k = 0; k < 4; k++) {
+                int dx = (k & 1 ? 1 : -1) * (r + 2), dy = (k & 2 ? 1 : -1) * (r + 2);
+                canvas_draw_dot(canvas, sx + dx, sy + dy);
+            }
+            break;
+        }
         }
     }
 }
@@ -304,14 +363,141 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
         canvas_draw_str(canvas, 14, 62, ammo);
     }
 
-    if(game->area_name) {
-        int w = canvas_string_width(canvas, game->area_name) + 8;
-        canvas_set_color(canvas, ColorBlack);
-        canvas_draw_rbox(canvas, 128 - w, 53, w, 11, 2);
-        canvas_set_color(canvas, ColorWhite);
-        canvas_draw_str(canvas, 132 - w, 62, game->area_name);
+    if(game->mode == ModeStory && game->story.timer > 0) {
+        int secs = (int)(game->story.timer / TICKS_PER_SECOND);
+        char t[16];
+        snprintf(t, sizeof(t), "%d:%02d", secs / 60, secs % 60);
+        bool urgent = secs < 10 && (game->tick / 4) % 2;
+        canvas_set_color(canvas, urgent ? ColorWhite : ColorBlack);
+        canvas_draw_rbox(canvas, 48, 11, 30, 10, 2);
+        canvas_set_color(canvas, urgent ? ColorBlack : ColorWhite);
+        if(urgent) canvas_draw_rframe(canvas, 48, 11, 30, 10, 2);
+        canvas_draw_str_aligned(canvas, 63, 19, AlignCenter, AlignBottom, t);
         canvas_set_color(canvas, ColorBlack);
     }
+
+    // Objective messages take over the bottom banner for a few seconds.
+    const char* banner = game->message_timer > 0 ? game->message : game->area_name;
+    if(banner) {
+        int w = canvas_string_width(canvas, banner) + 8;
+        int x = game->message_timer > 0 ? (SCREEN_W - w) / 2 : SCREEN_W - w;
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_rbox(canvas, x, 53, w, 11, 2);
+        canvas_set_color(canvas, ColorWhite);
+        if(game->message_timer > 0) canvas_draw_rframe(canvas, x + 1, 54, w - 2, 9, 2);
+        canvas_draw_str(canvas, x + 4, 62, banner);
+        canvas_set_color(canvas, ColorBlack);
+    }
+}
+
+static void draw_heli(Canvas* canvas, GTFGame* game, int cam_x, int cam_y) {
+    Heli* h = &game->heli;
+    if(!h->active) return;
+    int sx = (int)h->x - cam_x, sy = (int)h->y - cam_y;
+    Direction facing = fabsf(h->vx) > fabsf(h->vy) ? (h->vx > 0 ? DirRight : DirLeft) :
+                                                     (h->vy > 0 ? DirDown : DirUp);
+    const GTFSprite* s = &spr_heli[facing];
+
+    // Ground shadow far below shows the altitude.
+    canvas_set_bitmap_mode(canvas, true);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_xbm(canvas, sx - s->w / 2 + 7, sy - s->h / 2 + 10, s->w, s->h, s->shadow);
+
+    // Searchlight sweeping around the player.
+    int px = (int)game->player.x - cam_x, py = (int)game->player.y - cam_y;
+    int r = 9 + (int)((game->tick / 3) % 3);
+    for(int a = 0; a < 16; a++) {
+        static const int8_t ring[16][2] = {
+            {10, 0}, {9, 4}, {7, 7}, {4, 9}, {0, 10}, {-4, 9}, {-7, 7}, {-9, 4},
+            {-10, 0}, {-9, -4}, {-7, -7}, {-4, -9}, {0, -10}, {4, -9}, {7, -7}, {9, -4}};
+        if((a + game->tick / 2) % 2) canvas_draw_dot(canvas, px + ring[a][0] * r / 10, py + ring[a][1] * r / 10);
+    }
+
+    if(!on_screen(sx, sy, 16)) return;
+    draw_sprite(canvas, s, sx, sy);
+
+    // Rotor alternates between + and x to look like it spins.
+    int rx = sx + (facing == DirLeft ? 1 : facing == DirRight ? -1 : 0);
+    int ry = sy + (facing == DirUp ? 1 : facing == DirDown ? -1 : 0);
+    for(int pass = 0; pass < 2; pass++) {
+        canvas_set_color(canvas, pass == 0 ? ColorWhite : ColorBlack);
+        int o = pass == 0 ? 1 : 0;
+        if(game->tick % 2) {
+            canvas_draw_line(canvas, rx - 9, ry - o, rx + 9, ry - o);
+            canvas_draw_line(canvas, rx - 9, ry + o, rx + 9, ry + o);
+            canvas_draw_line(canvas, rx - o, ry - 8, rx - o, ry + 8);
+            canvas_draw_line(canvas, rx + o, ry - 8, rx + o, ry + 8);
+        } else {
+            canvas_draw_line(canvas, rx - 6 - o, ry - 6, rx + 6 - o, ry + 6);
+            canvas_draw_line(canvas, rx - 6 + o, ry - 6, rx + 6 + o, ry + 6);
+            canvas_draw_line(canvas, rx - 6 - o, ry + 6, rx + 6 - o, ry - 6);
+            canvas_draw_line(canvas, rx - 6 + o, ry + 6, rx + 6 + o, ry - 6);
+        }
+    }
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_disc(canvas, rx, ry, 1);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_dot(canvas, rx, ry);
+}
+
+static void draw_tank(Canvas* canvas, GTFGame* game, int cam_x, int cam_y) {
+    Tank* t = &game->tank;
+    if(!t->active) return;
+    int sx = (int)t->x - cam_x, sy = (int)t->y - cam_y;
+    if(!on_screen(sx, sy, 16)) return;
+    draw_sprite(canvas, &spr_tank[t->dir], sx, sy);
+
+    int bx = sx + (int)(t->aim_x * 9), by = sy + (int)(t->aim_y * 9);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_disc(canvas, sx, sy, 4);
+    for(int o = -1; o <= 1; o++) {
+        canvas_draw_line(canvas, sx + o, sy, bx + o, by);
+        canvas_draw_line(canvas, sx, sy + o, bx, by + o);
+    }
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_disc(canvas, sx, sy, 3);
+    canvas_draw_line(canvas, sx, sy, bx, by);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_dot(canvas, sx, sy);
+    canvas_set_color(canvas, ColorBlack);
+}
+
+static void draw_alert(Canvas* canvas, int sx, int sy) {
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_box(canvas, sx - 1, sy - 11, 3, 8);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_line(canvas, sx, sy - 10, sx, sy - 7);
+    canvas_draw_dot(canvas, sx, sy - 5);
+}
+
+// Marker over an on-screen objective, or an arrow at the screen edge pointing to it.
+static void draw_objective(Canvas* canvas, GTFGame* game, int cam_x, int cam_y) {
+    float wx, wy;
+    if(!gtf_story_target(game, &wx, &wy)) return;
+    int sx = (int)wx - cam_x, sy = (int)wy - cam_y;
+    if(sx >= 4 && sx < SCREEN_W - 4 && sy >= 14 && sy < SCREEN_H - 12) {
+        int bob = (int)((game->tick / 3) % 4);
+        draw_outlined_arrow(canvas, sx, sy - 6 - bob, DirDown, 3);
+        return;
+    }
+    int cx = SCREEN_W / 2, cy = SCREEN_H / 2;
+    int dx = sx - cx, dy = sy - cy;
+    Direction d;
+    int ax, ay;
+    if(abs(dx) * 2 > abs(dy) * 4) {
+        d = dx > 0 ? DirRight : DirLeft;
+        ax = dx > 0 ? SCREEN_W - 3 : 2;
+        ay = cy + dy * (SCREEN_W / 2 - 3) / (abs(dx) ? abs(dx) : 1);
+    } else {
+        d = dy > 0 ? DirDown : DirUp;
+        ay = dy > 0 ? SCREEN_H - 14 : 13;
+        ax = cx + dx * (SCREEN_H / 2 - 13) / (abs(dy) ? abs(dy) : 1);
+    }
+    if(ax < 6) ax = 6;
+    if(ax > SCREEN_W - 7) ax = SCREEN_W - 7;
+    if(ay < 15) ay = 15;
+    if(ay > SCREEN_H - 14) ay = SCREEN_H - 14;
+    if((game->tick / 4) % 4) draw_outlined_arrow(canvas, ax, ay, d, 4);
 }
 
 static void draw_window_grid(Canvas* canvas, int x, int y, int w, int h) {
@@ -394,12 +580,12 @@ static void draw_menu(Canvas* canvas, GTFGame* game) {
     const char* labels[3];
     int n = gtf_menu_options(game, labels);
     for(int i = 0; i < n; i++) {
-        int y = 13 + i * 11;
+        int y = 11 + i * 11;
         if(i == game->menu_selection) {
-            canvas_draw_rbox(canvas, 28, y, 72, 11, 3);
+            canvas_draw_rbox(canvas, 22, y, 84, 11, 3);
             canvas_set_color(canvas, ColorWhite);
         } else {
-            canvas_draw_rframe(canvas, 28, y, 72, 11, 3);
+            canvas_draw_rframe(canvas, 22, y, 84, 11, 3);
         }
         canvas_draw_str_aligned(canvas, 64, y + 2, AlignCenter, AlignTop, labels[i]);
         canvas_set_color(canvas, ColorBlack);
@@ -424,10 +610,116 @@ static void draw_end(Canvas* canvas, GTFGame* game) {
     canvas_draw_str_aligned(canvas, 64, 38, AlignCenter, AlignTop, score_str);
 }
 
+static const char* const TIPS[] = {
+    "Tip: stand in a park\nto heal.",
+    "Tip: hold the opposite\ndirection to brake.",
+    "Tip: people run if they\nsee your gun.",
+    "Tip: guns wait at\nCheckpoint Charlie.",
+    "Tip: four stars bring\na helicopter.",
+    "Tip: five stars bring\nthe army.",
+    "Tip: cops can't bust\nyou while you drive.",
+};
+
+static void draw_loading(Canvas* canvas, GTFGame* game) {
+    canvas_set_color(canvas, ColorBlack);
+    draw_skyline(canvas, 30);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str_aligned(canvas, 64, 32, AlignCenter, AlignTop, "LOADING BERLIN");
+    canvas_draw_rframe(canvas, 14, 42, 100, 6, 2);
+    int fill = game->loading_ticks * 96 / LOADING_TICKS;
+    canvas_draw_box(canvas, 16, 44, fill, 2);
+    canvas_set_font(canvas, FontSecondary);
+    draw_lines(canvas, 2, 56, TIPS[game->tip % (sizeof(TIPS) / sizeof(TIPS[0]))], 8);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_rbox(canvas, 98, 0, 30, 10, 2);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_rframe(canvas, 98, 0, 30, 10, 2);
+    canvas_draw_str(canvas, 101, 8, "OK:skip");
+}
+
+static void draw_briefing(Canvas* canvas, GTFGame* game) {
+    const Mission* m = &gtf_missions[game->story.mission];
+    char title[32];
+    snprintf(title, sizeof(title), "%d. %s", game->story.mission + 1, m->title);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_box(canvas, 0, 0, SCREEN_W, 11);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_str(canvas, 3, 9, title);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_set_font(canvas, FontSecondary);
+    draw_lines(canvas, 3, 21, m->pages[game->story.page], 9);
+
+    int pages = 0;
+    while(pages < MISSION_PAGES && m->pages[pages]) pages++;
+    for(int i = 0; i < pages; i++) {
+        if(i == game->story.page) {
+            canvas_draw_disc(canvas, 4 + i * 6, 60, 2);
+        } else {
+            canvas_draw_circle(canvas, 4 + i * 6, 60, 2);
+        }
+    }
+    canvas_draw_str_aligned(
+        canvas, 126, 63, AlignRight, AlignBottom, game->story.page + 1 < pages ? "OK: next" : "OK: start");
+}
+
+static void draw_banner_screen(Canvas* canvas, const char* title, const char* line1, const char* line2) {
+    canvas_set_color(canvas, ColorBlack);
+    draw_skyline(canvas, 64);
+    canvas_draw_box(canvas, 0, 6, SCREEN_W, 18);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str_aligned(canvas, 64, 15, AlignCenter, AlignCenter, title);
+    canvas_set_font(canvas, FontSecondary);
+    canvas_draw_rbox(canvas, 6, 27, 116, 21, 2);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_rframe(canvas, 6, 27, 116, 21, 2);
+    canvas_draw_str_aligned(canvas, 64, 29, AlignCenter, AlignTop, line1);
+    canvas_draw_str_aligned(canvas, 64, 38, AlignCenter, AlignTop, line2);
+}
+
+static void draw_story_screen(Canvas* canvas, GTFGame* game) {
+    char line[32];
+    switch(game->state) {
+    case GameStateMissionPassed:
+        snprintf(line, sizeof(line), "Reward: $%d", game->story.reward * 10);
+        draw_banner_screen(canvas, "MISSION PASSED", line, "OK: continue");
+        break;
+    case GameStateMissionFailed:
+        draw_banner_screen(canvas, "MISSION FAILED", game->story.fail_reason, "OK: retry  Back: menu");
+        break;
+    default:
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_box(canvas, 0, 0, SCREEN_W, 12);
+        canvas_set_color(canvas, ColorWhite);
+        canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str_aligned(canvas, 64, 2, AlignCenter, AlignTop, "THE END");
+        canvas_set_color(canvas, ColorBlack);
+        canvas_set_font(canvas, FontSecondary);
+        draw_lines(
+            canvas, 3, 22,
+            "The plane climbs over\nBER with Kai and the\nbooks on board. Berlin\nwill remember the name.",
+            9);
+        canvas_draw_str_aligned(canvas, 126, 63, AlignRight, AlignBottom, "Thanks for playing GTF");
+        break;
+    }
+}
+
 void gtf_game_draw(GTFGame* game, Canvas* canvas) {
     canvas_clear(canvas);
 
     switch(game->state) {
+    case GameStateLoading:
+        draw_loading(canvas, game);
+        return;
+    case GameStateBriefing:
+        draw_briefing(canvas, game);
+        return;
+    case GameStateMissionPassed:
+    case GameStateMissionFailed:
+    case GameStateStoryEnd:
+        draw_story_screen(canvas, game);
+        return;
     case GameStateTitle:
         draw_title(canvas, game);
         return;
@@ -496,7 +788,10 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         NPC* npc = &game->npcs[i];
         if(!npc->active) continue;
         int sx = (int)npc->x - cam_x, sy = (int)npc->y - cam_y;
-        if(on_screen(sx, sy, 6)) draw_sprite(canvas, &spr_ped[(game->tick / 6 + i) % 2][npc->dir], sx, sy);
+        if(!on_screen(sx, sy, 6)) continue;
+        bool fleeing = npc->state == NpcFlee;
+        draw_sprite(canvas, &spr_ped[(game->tick / (fleeing ? 3 : 6) + i) % 2][npc->dir], sx, sy);
+        if(fleeing && !npc->is_target && (game->tick / 4 + i) % 3) draw_alert(canvas, sx, sy);
     }
 
     for(int i = 0; i < MAX_CARS; i++) {
@@ -537,6 +832,9 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
             (int)game->player.y - cam_y);
     }
 
+    draw_tank(canvas, game, cam_x, cam_y);
     draw_particles(canvas, game, cam_x, cam_y, false);
+    draw_heli(canvas, game, cam_x, cam_y);
+    draw_objective(canvas, game, cam_x, cam_y);
     draw_hud(canvas, game);
 }

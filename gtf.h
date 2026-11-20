@@ -12,6 +12,7 @@
 
 #define SCREEN_W 128
 #define SCREEN_H 64
+#define TICKS_PER_SECOND 20
 
 #define TILE_SIZE 8
 
@@ -23,8 +24,8 @@
 #define MAX_NPCS 10
 #define MAX_COPS 4
 #define MAX_CARS 8
-#define MAX_BULLETS 8
-#define MAX_PARTICLES 20
+#define MAX_BULLETS 12
+#define MAX_PARTICLES 24
 #define GTF_CAR_TYPES 4
 
 #define PLAYER_WALK_SPEED 1.0f
@@ -35,20 +36,35 @@
 #define COP_FOOT_SPEED 0.8f
 #define COP_CAR_SPEED 2.2f
 #define NPC_SPEED 0.5f
-#define BULLET_SPEED 4
+#define NPC_FLEE_SPEED 1.3f
+#define BULLET_SPEED 4.0f
+#define SHELL_SPEED 3.0f
+#define HELI_SPEED 1.6f
+#define TANK_SPEED 1.2f
 
 #define WANTED_DECAY_TICKS 300
 #define WEAPON_RESPAWN_TICKS 600
 #define DESPAWN_DISTANCE 200
+#define LOADING_TICKS 70
 
 typedef enum {
+    GameStateLoading,
     GameStateTitle,
     GameStateMenu,
     GameStatePlaying,
     GameStateDead,
     GameStateBusted,
     GameStateNoMap,
+    GameStateBriefing,
+    GameStateMissionPassed,
+    GameStateMissionFailed,
+    GameStateStoryEnd,
 } GameState;
+
+typedef enum {
+    ModeClassic,
+    ModeStory,
+} GameMode;
 
 typedef enum {
     DirUp,
@@ -98,6 +114,7 @@ typedef enum {
     ParticleSpark,
     ParticleSplat,
     ParticleSmoke,
+    ParticleExplosion,
 } ParticleType;
 
 typedef struct {
@@ -107,11 +124,21 @@ typedef struct {
     uint8_t ttl;
 } Particle;
 
+typedef enum {
+    NpcWalk,
+    NpcFlee,
+} NpcState;
+
 typedef struct {
     float x, y;
     Direction dir;
     bool active;
     int walk_timer;
+    NpcState state;
+    int flee_timer;
+    float threat_x, threat_y;
+    uint8_t hp;
+    bool is_target;
 } NPC;
 
 typedef struct {
@@ -122,27 +149,72 @@ typedef struct {
     int stuck_timer;
 } Cop;
 
+typedef enum {
+    BulletNormal,
+    BulletAir, // fired from above, not stopped by buildings
+    BulletShell, // explodes on impact
+} BulletKind;
+
+typedef struct {
+    float x, y;
+    float vx, vy;
+    bool active;
+    bool from_player;
+    BulletKind kind;
+    uint8_t ttl;
+} Bullet;
+
+typedef struct {
+    float x, y;
+    float vx, vy;
+    bool active;
+    int hp;
+    int fire_timer;
+} Heli;
+
 typedef struct {
     float x, y;
     Direction dir;
     bool active;
-    bool from_player;
-} Bullet;
+    int hp;
+    int fire_timer;
+    int stuck_timer;
+    float aim_x, aim_y;
+} Tank;
+
+typedef struct {
+    uint8_t mission;
+    uint8_t step;
+    uint8_t page;
+    uint8_t saved;
+    int32_t timer;
+    bool target_spawned;
+    const char* fail_reason;
+    int reward;
+} Story;
 
 typedef struct {
     GameState state;
+    GameMode mode;
     Player player;
     Car cars[MAX_CARS];
     NPC npcs[MAX_NPCS];
     Cop cops[MAX_COPS];
+    Heli heli;
+    Tank tank;
     Bullet bullets[MAX_BULLETS];
     Particle particles[MAX_PARTICLES];
     int weapon_timer[GTF_WEAPON_COUNT];
+    Story story;
     const char* area_name;
+    const char* message;
+    uint16_t message_timer;
     float cam_fx, cam_fy;
     int camera_x, camera_y;
     uint8_t shake;
     uint32_t tick;
+    uint16_t loading_ticks;
+    uint8_t tip;
     uint8_t keys_held;
     Direction last_key_dir;
     int menu_selection;
@@ -156,3 +228,11 @@ void gtf_game_tick(GTFGame* game);
 void gtf_game_handle_input(GTFGame* game, InputEvent* input);
 void gtf_game_draw(GTFGame* game, Canvas* canvas);
 int gtf_menu_options(GTFGame* game, const char** labels);
+
+// Shared helpers used by story mode.
+void gtf_reset_world(GTFGame* game, float x, float y);
+void gtf_place_xy(const char* name, float* x, float* y);
+void gtf_set_wanted(GTFGame* game, int level);
+void gtf_show_message(GTFGame* game, const char* text);
+int gtf_spawn_target(GTFGame* game, float x, float y);
+float gtf_dist_sq(float ax, float ay, float bx, float by);

@@ -140,6 +140,35 @@ COP = [
 """,
 ]
 
+HELI = """
+  ###
+ #...#
+ #...#
+#######
+#######
+#######
+ #####
+  ###
+   #
+   #
+   #
+  ###
+"""
+
+TANK = """
+##.....##
+##.###.##
+#########
+##.....##
+##.....##
+##.....##
+##.....##
+##.....##
+#########
+##.###.##
+##.....##
+"""
+
 PLANE = """
           #
          ###
@@ -305,6 +334,9 @@ def main():
     animated("spr_ped", PED)
     animated("spr_cop", COP)
     defs.append(f"static const GTFSprite spr_plane = {o.sprite(parse(PLANE), True)};")
+    for name, art in (("spr_heli", HELI), ("spr_tank", TANK)):
+        sprites = ", ".join(o.sprite(d, True) for d in directions(parse(art)))
+        defs.append(f"static const GTFSprite {name}[4] = {{{sprites}}};")
     for name, art in STATIC.items():
         defs.append(f"static const GTFSprite spr_{name} = {o.sprite(parse(art))};")
 

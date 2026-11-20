@@ -1,5 +1,6 @@
 #include "gtf.h"
 #include "gtf_map.h"
+#include "gtf_story.h"
 
 #define GTF_TICK_MS 50
 
@@ -22,6 +23,7 @@ int32_t gtf_app(void* p) {
     game->mutex = furi_mutex_alloc(FuriMutexTypeNormal);
     gtf_game_init(game);
     if(!gtf_map_open()) game->state = GameStateNoMap;
+    gtf_story_load(game);
 
     FuriMessageQueue* event_queue = furi_message_queue_alloc(8, sizeof(InputEvent));
 
