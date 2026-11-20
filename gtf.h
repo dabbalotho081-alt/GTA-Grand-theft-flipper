@@ -4,34 +4,41 @@
 #include <gui/gui.h>
 #include <gui/canvas.h>
 #include <input/input.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "gtf_map_data.h"
 
 #define SCREEN_W 128
 #define SCREEN_H 64
 
-#define MAP_W 256
-#define MAP_H 256
-
 #define TILE_SIZE 8
 
-#define MAP_TILES_W (MAP_W / TILE_SIZE)
-#define MAP_TILES_H (MAP_H / TILE_SIZE)
+#define MAP_TILES_W GTF_MAP_TILES_W
+#define MAP_TILES_H GTF_MAP_TILES_H
+#define MAP_W (MAP_TILES_W * TILE_SIZE)
+#define MAP_H (MAP_TILES_H * TILE_SIZE)
 
-#define MAX_NPCS 8
+#define MAX_NPCS 10
 #define MAX_COPS 4
-#define MAX_CARS 6
+#define MAX_CARS 8
 #define MAX_BULLETS 8
 
-#define PLAYER_WALK_SPEED 1
-#define PLAYER_RUN_SPEED 2
-#define CAR_SPEED 3
-#define COP_SPEED 2
-#define NPC_SPEED 1
+#define PLAYER_WALK_SPEED 1.0f
+#define CAR_MAX_SPEED 3.0f
+#define CAR_ACCEL 0.2f
+#define CAR_BRAKE 0.4f
+#define CAR_FRICTION 0.05f
+#define COP_FOOT_SPEED 0.8f
+#define COP_CAR_SPEED 2.2f
+#define NPC_SPEED 0.5f
 #define BULLET_SPEED 4
 
 #define WANTED_DECAY_TICKS 300
-#define COP_SPAWN_DISTANCE 60
+#define WEAPON_RESPAWN_TICKS 600
+#define DESPAWN_DISTANCE 200
+#define AREA_NAME_RADIUS 9
 
 typedef enum {
     GameStateMenu,
@@ -47,13 +54,14 @@ typedef enum {
     DirRight,
 } Direction;
 
+// Values must match tools/gen_berlin_map.py.
 typedef enum {
-    TileRoad,
-    TileRoadH,
-    TileSidewalk,
-    TileBuilding,
-    TilePark,
-    TileWater,
+    TileBuilding = 0,
+    TileRoad = 1,
+    TileStreet = 2,
+    TileFoot = 3,
+    TilePark = 4,
+    TileWater = 5,
 } TileType;
 
 typedef struct {
@@ -61,6 +69,7 @@ typedef struct {
     Direction dir;
     bool in_car;
     int car_index;
+    float car_speed;
     int health;
     int wanted_level;
     int wanted_timer;
@@ -74,8 +83,7 @@ typedef struct {
     Direction dir;
     bool active;
     bool occupied;
-    int speed;
-    int type;
+    float speed;
 } Car;
 
 typedef struct {
@@ -90,8 +98,7 @@ typedef struct {
     Direction dir;
     bool active;
     bool in_car;
-    int car_index;
-    int chase_timer;
+    int stuck_timer;
 } Cop;
 
 typedef struct {
@@ -108,9 +115,14 @@ typedef struct {
     NPC npcs[MAX_NPCS];
     Cop cops[MAX_COPS];
     Bullet bullets[MAX_BULLETS];
+    int weapon_timer[GTF_WEAPON_COUNT];
+    const char* area_name;
     int camera_x, camera_y;
     uint32_t tick;
+    uint8_t keys_held;
+    Direction last_key_dir;
     int menu_selection;
+    bool has_game;
     bool running;
     FuriMutex* mutex;
 } GTFGame;
@@ -119,3 +131,4 @@ void gtf_game_init(GTFGame* game);
 void gtf_game_tick(GTFGame* game);
 void gtf_game_handle_input(GTFGame* game, InputEvent* input);
 void gtf_game_draw(GTFGame* game, Canvas* canvas);
+int gtf_menu_options(GTFGame* game, const char** labels);

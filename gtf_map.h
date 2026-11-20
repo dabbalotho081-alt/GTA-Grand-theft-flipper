@@ -6,48 +6,20 @@ static inline TileType gtf_get_tile(int tx, int ty) {
     if(tx < 0 || tx >= MAP_TILES_W || ty < 0 || ty >= MAP_TILES_H) {
         return TileWater;
     }
+    int i = ty * MAP_TILES_W + tx;
+    uint8_t b = gtf_map_tiles[i >> 1];
+    return (TileType)((i & 1) ? (b >> 4) : (b & 0x0F));
+}
 
-    // City layout: grid of roads with buildings, parks, and water edges
-    bool is_major_road_h = (ty % 8 == 0) || (ty % 8 == 1);
-    bool is_major_road_v = (tx % 8 == 0) || (tx % 8 == 1);
-    bool is_minor_road_h = (ty % 4 == 0);
-    bool is_minor_road_v = (tx % 4 == 0);
-
-    // Water border
-    if(tx <= 0 || tx >= MAP_TILES_W - 1 || ty <= 0 || ty >= MAP_TILES_H - 1) {
-        return TileWater;
-    }
-
-    // Major roads (2-tile wide)
-    if(is_major_road_h && is_major_road_v) {
-        return TileRoad; // intersection
-    }
-    if(is_major_road_h) {
-        return TileRoadH;
-    }
-    if(is_major_road_v) {
-        return TileRoad;
-    }
-
-    // Minor roads (1-tile wide)
-    if(is_minor_road_h || is_minor_road_v) {
-        return TileSidewalk;
-    }
-
-    // Parks in specific blocks
-    int block_x = tx / 8;
-    int block_y = ty / 8;
-    if((block_x == 2 && block_y == 2) || (block_x == 5 && block_y == 4)) {
-        return TilePark;
-    }
-
-    return TileBuilding;
+static inline TileType gtf_tile_at(float x, float y) {
+    if(x < 0 || y < 0) return TileWater;
+    return gtf_get_tile((int)x / TILE_SIZE, (int)y / TILE_SIZE);
 }
 
 static inline bool gtf_tile_walkable(TileType t) {
-    return t == TileRoad || t == TileRoadH || t == TileSidewalk || t == TilePark;
+    return t == TileRoad || t == TileStreet || t == TileFoot || t == TilePark;
 }
 
 static inline bool gtf_tile_driveable(TileType t) {
-    return t == TileRoad || t == TileRoadH || t == TileSidewalk;
+    return t == TileRoad || t == TileStreet || t == TileFoot;
 }
