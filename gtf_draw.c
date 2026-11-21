@@ -964,9 +964,9 @@ static void draw_end(Canvas* canvas, GTFGame* game) {
 
 
 static void draw_briefing(Canvas* canvas, GTFGame* game) {
-    const Mission* m = &gtf_missions[game->story.mission];
+    const Mission* m = gtf_story_mission_loaded(game);
     char title[32];
-    snprintf(title, sizeof(title), "%d. %s", game->story.mission + 1, m->title);
+    snprintf(title, sizeof(title), "%d. %s", game->story.mission + 1, m ? m->title : "");
     canvas_set_color(canvas, ColorBlack);
     canvas_draw_box(canvas, 0, 0, SCREEN_W, 11);
     canvas_set_font(canvas, FontPrimary);

@@ -45,7 +45,8 @@ typedef struct {
     uint8_t armor;
 } Mission;
 
-extern const Mission gtf_missions[];
+const Mission* gtf_story_mission(GTFGame* game); // the current one, loaded from the SD card
+const Mission* gtf_story_mission_loaded(GTFGame* game); // NULL until loaded (for drawing)
 extern const uint8_t gtf_mission_count;
 
 void gtf_story_load(GTFGame* game);

@@ -438,6 +438,7 @@ anything it doesn't need every frame on the SD card and loads it only while it's
 | `berlin.gtfmap`, the street map | always, but only the 3x3 chunks around you (4.6 KB) |
 | `music.gtfsong`, all the songs | a song is playing, just that song (up to 1.3 KB) |
 | `briefings.txt`, mission briefings | a briefing is on screen (256 bytes) |
+| `missions.bin`, the story missions | always, but only the mission being played (about 200 bytes) |
 | `overview.gtfbmp`, the city overview | the City Map or the estate agent is open (4.4 KB) |
 | `loading.gtfpix`, the photos | the loading screen runs, one photo at a time (2 KB) |
 
@@ -515,10 +516,12 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── files/music.gtfsong    # Generated notes for the theme and the radio
 ├── files/overview.gtfbmp  # Generated city overview for the map screens
 ├── files/briefings.txt    # Mission briefings (plain text, editable)
+├── files/missions.bin     # Generated story missions
 ├── tools/gen_berlin_map.py
 ├── tools/gen_sprites.py
 ├── tools/gen_loading.py
 ├── tools/gen_music.py
+├── tools/gen_missions.py  # The story missions, as data
 └── images/gtf_10px.png    # App icon
 ```
 
