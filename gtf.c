@@ -9,16 +9,28 @@
 #define GTF_TICK_MS 50
 #define GTF_MUSIC_MS 10
 
+#define GTF_DRAW_WAIT_MS 200
+
+// Drawing and input both run on the Flipper's GUI thread. Neither may wait forever on the
+// game: if the game thread ever stalled, that would freeze the whole Flipper with it.
 static void gtf_draw_callback(Canvas* canvas, void* ctx) {
     GTFGame* game = ctx;
-    furi_mutex_acquire(game->mutex, FuriWaitForever);
+    if(furi_mutex_acquire(game->mutex, GTF_DRAW_WAIT_MS) != FuriStatusOk) {
+        // The game thread is stuck on something: say so instead of hanging the GUI.
+        canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str_aligned(canvas, 64, 26, AlignCenter, AlignCenter, "GTF is busy...");
+        canvas_set_font(canvas, FontSecondary);
+        canvas_draw_str_aligned(canvas, 64, 40, AlignCenter, AlignCenter, "Please report this screen");
+        return;
+    }
     gtf_game_draw(game, canvas);
     furi_mutex_release(game->mutex);
 }
 
 static void gtf_input_callback(InputEvent* input_event, void* ctx) {
     FuriMessageQueue* event_queue = ctx;
-    furi_message_queue_put(event_queue, input_event, FuriWaitForever);
+    // If the queue is full the game is behind; dropping a press beats blocking the GUI.
+    furi_message_queue_put(event_queue, input_event, 0);
 }
 
 int32_t gtf_app(void* p) {
@@ -40,7 +52,7 @@ int32_t gtf_app(void* p) {
         }
     }
 
-    FuriMessageQueue* event_queue = furi_message_queue_alloc(8, sizeof(InputEvent));
+    FuriMessageQueue* event_queue = furi_message_queue_alloc(16, sizeof(InputEvent));
 
     ViewPort* view_port = view_port_alloc();
     view_port_draw_callback_set(view_port, gtf_draw_callback, game);
