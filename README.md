@@ -281,6 +281,14 @@ fail, the skull comes back after ten seconds.
 | Gesundbrunnen | Shotgun | 10 in 75 s | $3,000 |
 | Kurfuerstendamm | Rockets | 15 in 90 s | $5,000 |
 
+### Awards
+
+Twenty awards for milestones, from your first stolen car to $1,000,000 in your pocket: car
+theft, demolition, five stars, helicopters and tanks, odd jobs, robberies, distance driven and
+walked, story chapters, packages, houses and money. They pop up as you earn them, and
+**Awards** in the menu lists them all with your progress. They're worked out from your stats
+and saves, so earlier play already counts.
+
 ### Cheats
 
 Type these on the pause menu (hold Back while playing) with the arrows; U D L R are Up, Down,

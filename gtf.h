@@ -70,9 +70,10 @@ typedef enum {
     GameStateStats,
     GameStateSettings,
     GameStateControls,
+    GameStateAwards,
 } GameState;
 
-#define MENU_MAX_ITEMS 9
+#define MENU_MAX_ITEMS 10
 
 typedef enum {
     WeaponNone,
@@ -361,6 +362,9 @@ typedef struct {
     Rampage rampage;
     uint16_t cheat_keys; // last eight arrows on the pause menu, two bits each
     uint8_t cheat_count; // arrows typed since the last cheat
+    uint32_t awards_seen; // awards already announced
+    bool awards_known;
+    uint8_t awards_scroll;
     const char* cheat_note; // what the last cheat did
     uint32_t cheat_note_until;
     uint8_t pad_held; // direction buttons physically down

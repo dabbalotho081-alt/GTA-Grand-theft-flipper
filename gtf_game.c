@@ -8,6 +8,7 @@
 #include "gtf_extras.h"
 #include "gtf_loading.h"
 #include "gtf_rampage.h"
+#include "gtf_awards.h"
 
 static uint32_t rand_seed = 42;
 
@@ -1476,6 +1477,7 @@ static void play_tick(GTFGame* game) {
     if(game->state != GameStatePlaying) return;
     gtf_job_tick(game);
     gtf_rampage_tick(game);
+    gtf_awards_tick(game);
     gtf_extras_tick(game);
     update_particles(game);
     update_area_name(game);
@@ -1525,6 +1527,7 @@ typedef enum {
     MenuMap,
     MenuJobs,
     MenuStats,
+    MenuAwards,
     MenuSettings,
     MenuControls,
     MenuStory,
@@ -1544,6 +1547,7 @@ static int menu_items(GTFGame* game, MenuItem* items) {
     items[n++] = MenuStory;
     items[n++] = MenuClassic;
     items[n++] = MenuStats;
+    items[n++] = MenuAwards;
     items[n++] = MenuSettings;
     items[n++] = MenuControls;
     items[n++] = MenuQuit;
@@ -1570,6 +1574,9 @@ int gtf_menu_options(GTFGame* game, const char** labels) {
             break;
         case MenuSettings:
             labels[i] = "Settings";
+            break;
+        case MenuAwards:
+            labels[i] = "Awards";
             break;
         case MenuControls:
             labels[i] = "Controls";
@@ -1621,6 +1628,10 @@ static void handle_menu(GTFGame* game, InputKey key) {
         case MenuStats:
             game->stats_scroll = 0;
             game->state = GameStateStats;
+            break;
+        case MenuAwards:
+            game->awards_scroll = 0;
+            game->state = GameStateAwards;
             break;
         case MenuControls:
             game->state = GameStateControls;
@@ -1867,6 +1878,7 @@ static bool down_scrolls(GameState state) {
     case GameStateHouse:
     case GameStateJobs:
     case GameStateStats:
+    case GameStateAwards:
     case GameStateSettings:
     case GameStateMap:
         return true;
@@ -2107,6 +2119,11 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
         }
         return;
     case GameStateControls:
+        if(ok || back) game->state = GameStateMenu;
+        return;
+    case GameStateAwards:
+        if(input->key == InputKeyUp && game->awards_scroll > 0) game->awards_scroll--;
+        if(input->key == InputKeyDown && game->awards_scroll + 5 < AWARD_COUNT) game->awards_scroll++;
         if(ok || back) game->state = GameStateMenu;
         return;
     case GameStateMap:

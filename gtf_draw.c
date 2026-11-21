@@ -9,6 +9,7 @@
 #include "gtf_extras.h"
 #include "gtf_loading.h"
 #include "gtf_rampage.h"
+#include "gtf_awards.h"
 
 _Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
 
@@ -416,6 +417,33 @@ static void draw_particles(Canvas* canvas, GTFGame* game, int cam_x, int cam_y, 
 }
 
 static void header(Canvas* canvas, const char* title, const char* right);
+
+// Awards: a tick for each one earned, progress for the rest.
+static void draw_awards(Canvas* canvas, GTFGame* game) {
+    char head[16], prog[32];
+    snprintf(head, sizeof(head), "%d/%d", gtf_awards_earned(game), AWARD_COUNT);
+    header(canvas, "Awards", head);
+    canvas_set_font(canvas, FontSecondary);
+    for(int r = 0; r < 5 && game->awards_scroll + r < AWARD_COUNT; r++) {
+        int i = game->awards_scroll + r, y = 21 + r * 9;
+        uint32_t have = gtf_award_progress(game, i), want = gtf_award_target(i);
+        canvas_draw_str(canvas, 3, y, gtf_award_name(i));
+        if(have >= want) {
+            // A tick mark.
+            canvas_draw_line(canvas, 110, y - 3, 112, y - 1);
+            canvas_draw_line(canvas, 112, y - 1, 116, y - 5);
+        } else {
+            if(want >= 10000) {
+                snprintf(prog, sizeof(prog), "%lu%%", (unsigned long)(have / (want / 100)));
+            } else {
+                snprintf(prog, sizeof(prog), "%lu/%lu", (unsigned long)have, (unsigned long)want);
+            }
+            canvas_draw_str_aligned(canvas, 120, y, AlignRight, AlignBottom, prog);
+        }
+    }
+    if(game->awards_scroll > 0) draw_arrow(canvas, 124, 14, DirUp, 2);
+    if(game->awards_scroll + 5 < AWARD_COUNT) draw_arrow(canvas, 124, 60, DirDown, 2);
+}
 
 // The Controls page in the menu.
 static void draw_controls_page(Canvas* canvas) {
@@ -1634,6 +1662,9 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         return;
     case GameStateControls:
         draw_controls_page(canvas);
+        return;
+    case GameStateAwards:
+        draw_awards(canvas, game);
         return;
     case GameStateSettings:
         draw_settings(canvas, game);
