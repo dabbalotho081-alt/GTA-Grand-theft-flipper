@@ -1495,17 +1495,18 @@ static void draw_stats(Canvas* canvas, GTFGame* game) {
 }
 
 static void draw_settings(Canvas* canvas, GTFGame* game) {
-    static const char* const NAMES[4] = {"Vibration", "Loading music", "Car radio", "Weather"};
-    const bool values[4] = {
-        game->settings.vibration, game->settings.music, game->settings.radio, game->settings.weather};
+    static const char* const NAMES[5] = {"Vibration", "Loading music", "Car radio", "Weather", "Intro slideshow"};
+    const bool values[5] = {
+        game->settings.vibration, game->settings.music, game->settings.radio, game->settings.weather,
+        game->settings.intro};
     header(canvas, "Settings", NULL);
-    for(int i = 0; i < 4; i++) {
-        int y = 12 + i * 11;
+    for(int i = 0; i < 5; i++) {
+        int y = 11 + i * 9;
         bool sel = i == game->settings_sel;
-        if(sel) canvas_draw_rbox(canvas, 1, y, 126, 11, 2);
+        if(sel) canvas_draw_rbox(canvas, 1, y, 126, 9, 2);
         canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
-        canvas_draw_str(canvas, 4, y + 9, NAMES[i]);
-        canvas_draw_str_aligned(canvas, 124, y + 9, AlignRight, AlignBottom, values[i] ? "On" : "Off");
+        canvas_draw_str(canvas, 4, y + 8, NAMES[i]);
+        canvas_draw_str_aligned(canvas, 124, y + 8, AlignRight, AlignBottom, values[i] ? "On" : "Off");
         canvas_set_color(canvas, ColorBlack);
     }
     canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, "OK: toggle   Back: save");

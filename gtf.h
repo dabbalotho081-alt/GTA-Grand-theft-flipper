@@ -316,6 +316,7 @@ typedef struct {
     bool music;
     bool weather;
     bool radio; // car radio
+    bool intro; // the loading-screen slideshow
 } Settings;
 
 typedef struct {

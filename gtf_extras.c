@@ -5,17 +5,34 @@
 #include <storage/storage.h>
 
 #define SAVE_PATH APP_DATA_PATH("extras.sav")
-#define SAVE_MAGIC 0x45585432u
+#define SAVE_MAGIC 0x45585433u
+#define SAVE_MAGIC_V2 0x45585432u // settings as a struct of four flags
 #define SAVE_MAGIC_V1 0x45585431u // before the car radio setting
+#define SETTING_SLOTS 8 // room for more settings without changing the file again
 #define PICKUP_RADIUS 7
 #define BUZZ_GAP_TICKS 8
+
+// Settings are saved as a list of on/off slots, so adding one never breaks old saves.
+typedef struct {
+    uint32_t magic;
+    Stats stats;
+    uint8_t packages[(GTF_PACKAGE_COUNT + 7) / 8];
+    uint8_t settings[SETTING_SLOTS]; // 0 off, 1 on, anything else: not saved yet (default)
+} ExtrasSave;
+
+typedef struct {
+    bool vibration;
+    bool music;
+    bool weather;
+    bool radio;
+} SettingsV2;
 
 typedef struct {
     uint32_t magic;
     Stats stats;
-    Settings settings;
+    SettingsV2 settings;
     uint8_t packages[(GTF_PACKAGE_COUNT + 7) / 8];
-} ExtrasSave;
+} ExtrasSaveV2;
 
 typedef struct {
     bool vibration;
@@ -41,14 +58,26 @@ void gtf_extras_close(void) {
     notifications = NULL;
 }
 
+static bool* setting_slot(GTFGame* game, int i) {
+    switch(i) {
+    case 0: return &game->settings.vibration;
+    case 1: return &game->settings.music;
+    case 2: return &game->settings.weather;
+    case 3: return &game->settings.radio;
+    case 4: return &game->settings.intro;
+    default: return NULL;
+    }
+}
+
 void gtf_extras_load(GTFGame* game) {
-    game->settings.vibration = true;
-    game->settings.music = true;
-    game->settings.weather = true;
-    game->settings.radio = true;
+    for(int i = 0; i < SETTING_SLOTS; i++) {
+        bool* v = setting_slot(game, i);
+        if(v) *v = true;
+    }
 
     union {
-        ExtrasSave v2;
+        ExtrasSave v3;
+        ExtrasSaveV2 v2;
         ExtrasSaveV1 v1;
     } s;
     size_t got = 0;
@@ -60,12 +89,22 @@ void gtf_extras_load(GTFGame* game) {
     storage_file_close(file);
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
-    if(got == sizeof(s.v2) && s.v2.magic == SAVE_MAGIC) {
+    if(got == sizeof(s.v3) && s.v3.magic == SAVE_MAGIC) {
+        game->stats = s.v3.stats;
+        memcpy(game->packages, s.v3.packages, sizeof(game->packages));
+        for(int i = 0; i < SETTING_SLOTS; i++) {
+            bool* v = setting_slot(game, i);
+            if(v && s.v3.settings[i] <= 1) *v = s.v3.settings[i];
+        }
+    } else if(got == sizeof(s.v2) && s.v2.magic == SAVE_MAGIC_V2) {
         game->stats = s.v2.stats;
-        game->settings = s.v2.settings;
+        game->settings.vibration = s.v2.settings.vibration;
+        game->settings.music = s.v2.settings.music;
+        game->settings.weather = s.v2.settings.weather;
+        game->settings.radio = s.v2.settings.radio;
         memcpy(game->packages, s.v2.packages, sizeof(game->packages));
     } else if(got == sizeof(s.v1) && s.v1.magic == SAVE_MAGIC_V1) {
-        // An older save: keep everything and switch the radio on.
+        // An older save: keep everything and switch the newer settings on.
         game->stats = s.v1.stats;
         game->settings.vibration = s.v1.settings.vibration;
         game->settings.music = s.v1.settings.music;
@@ -76,10 +115,14 @@ void gtf_extras_load(GTFGame* game) {
 
 void gtf_extras_save(GTFGame* game) {
     ExtrasSave s;
+    memset(&s, 0, sizeof(s));
     s.magic = SAVE_MAGIC;
     s.stats = game->stats;
-    s.settings = game->settings;
     memcpy(s.packages, game->packages, sizeof(s.packages));
+    for(int i = 0; i < SETTING_SLOTS; i++) {
+        bool* v = setting_slot(game, i);
+        s.settings[i] = v ? (uint8_t)*v : 0xFF;
+    }
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     File* file = storage_file_alloc(storage);

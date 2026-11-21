@@ -269,7 +269,7 @@ but the helicopter can. Boats can't be bought or parked in a garage.
 
 The pause menu has a **Stats** page (play time, distance driven and walked, cars stolen, cars
 blown up, fares, deliveries, criminals caught, packages and more) and a **Settings** page to
-turn vibration, the loading music, the car radio and weather on or off. The Flipper vibrates on crashes, hits
+turn vibration, the loading music, the car radio, weather and the intro slideshow on or off. The Flipper vibrates on crashes, hits
 and explosions.
 
 ### Pedestrians
@@ -306,7 +306,8 @@ and a riser, then the hook an octave higher. It is composed in `tools/gen_music.
 the notes (`files/music.gtfsong`), the song list (`gtf_songs.h`) and the preview. It is also on the car radio.
 
 **Hold Down for 3 seconds to skip** (a bar fills up while you hold it; tapping any other
-button pops up a reminder). Back quits the app. Tips
+button pops up a reminder). Back quits the app. To skip it every time, switch **Settings >
+Intro slideshow** off and the game starts on the title screen. Tips
 are now on the title screen. The music can be turned off in Settings, and doesn't play in silent
 (stealth) mode; the slideshow still runs.
 

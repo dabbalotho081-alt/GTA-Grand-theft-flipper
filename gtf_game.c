@@ -1668,12 +1668,13 @@ static int job_rows(GTFGame* game) {
 }
 
 // Settings: vibration, loading music, weather.
-#define SETTINGS_ROWS 4
+#define SETTINGS_ROWS 5
 #define STATS_ROWS STATS_ROW_COUNT
 
 static bool* setting(GTFGame* game, int row) {
     bool* rows[SETTINGS_ROWS] = {
-        &game->settings.vibration, &game->settings.music, &game->settings.radio, &game->settings.weather};
+        &game->settings.vibration, &game->settings.music, &game->settings.radio, &game->settings.weather,
+        &game->settings.intro};
     return rows[row];
 }
 

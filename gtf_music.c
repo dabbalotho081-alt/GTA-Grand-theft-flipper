@@ -50,6 +50,7 @@ typedef struct {
 // The notes of the song that's playing: the only music in RAM.
 static Note* notes;
 static int8_t notes_song = -1;
+static bool music_missing; // the song file couldn't be read: stay quiet, don't keep trying
 
 static bool load_song(int song) {
     if(notes_song == song) return true;
@@ -65,6 +66,7 @@ static bool load_song(int song) {
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
     notes_song = ok ? (int8_t)song : -1;
+    if(!ok) music_missing = true;
     return ok;
 }
 
@@ -92,7 +94,7 @@ static float volume;
 
 static bool speaker_on(void) {
     if(playing) return true;
-    if(furi_hal_rtc_is_flag_set(FuriHalRtcFlagStealthMode)) return false;
+    if(music_missing || furi_hal_rtc_is_flag_set(FuriHalRtcFlagStealthMode)) return false;
     if(!furi_hal_speaker_acquire(100)) return false;
     playing = true;
     last_freq = -1;

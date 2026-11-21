@@ -32,7 +32,13 @@ int32_t gtf_app(void* p) {
     gtf_property_load(game);
     gtf_extras_open();
     gtf_extras_load(game);
-    if(game->state == GameStateLoading) gtf_loading_begin(game);
+    if(game->state == GameStateLoading) {
+        if(game->settings.intro) {
+            gtf_loading_begin(game);
+        } else {
+            game->state = GameStateTitle; // intro switched off in Settings
+        }
+    }
 
     FuriMessageQueue* event_queue = furi_message_queue_alloc(8, sizeof(InputEvent));
 
