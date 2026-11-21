@@ -359,6 +359,10 @@ typedef struct {
     bool down_used; // this Down press already acted as OK
     uint32_t down_grace; // ms tick: until then, a late Short or Long from that press is ignored
     Rampage rampage;
+    uint16_t cheat_keys; // last eight arrows on the pause menu, two bits each
+    uint8_t cheat_count; // arrows typed since the last cheat
+    const char* cheat_note; // what the last cheat did
+    uint32_t cheat_note_until;
     uint8_t pad_held; // direction buttons physically down
     uint8_t tap_ticks[4]; // a tapped direction keeps going this many more ticks
     uint32_t controls_until; // tick until the controls card shows

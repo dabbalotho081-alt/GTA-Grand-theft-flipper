@@ -281,6 +281,21 @@ fail, the skull comes back after ten seconds.
 | Gesundbrunnen | Shotgun | 10 in 75 s | $3,000 |
 | Kurfuerstendamm | Rockets | 15 in 90 s | $5,000 |
 
+### Cheats
+
+Type these on the pause menu (hold Back while playing) with the arrows; U D L R are Up, Down,
+Left and Right. A box confirms each one.
+
+| Code | Effect |
+|------|--------|
+| U U D D L R L R | All weapons (99 ammo each) and body armor |
+| R R R R U U U U | +$50,000 |
+| L L L L D D D D | Health and armor full |
+| D D D D D D U U | Clear your stars |
+| U U U U U U D D | Five stars |
+| L R L R U U D D | A Hyperion, parked next to you |
+| R L R L R L U D | Change the weather |
+
 ### Stats and settings
 
 The pause menu has a **Stats** page (play time, distance driven and walked, cars stolen, cars

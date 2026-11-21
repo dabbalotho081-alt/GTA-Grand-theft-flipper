@@ -879,6 +879,15 @@ static void draw_menu(Canvas* canvas, GTFGame* game) {
         canvas_set_color(canvas, ColorBlack);
     }
     canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, "Map (c) OpenStreetMap");
+    if(game->cheat_note && game->tick < game->cheat_note_until) {
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_rbox(canvas, 8, 22, 112, 20, 3);
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_rframe(canvas, 9, 23, 110, 18, 2);
+        canvas_draw_str_aligned(canvas, 64, 26, AlignCenter, AlignTop, "CHEAT");
+        canvas_draw_str_aligned(canvas, 64, 34, AlignCenter, AlignTop, game->cheat_note);
+        canvas_set_color(canvas, ColorBlack);
+    }
 }
 
 static void draw_end(Canvas* canvas, GTFGame* game) {

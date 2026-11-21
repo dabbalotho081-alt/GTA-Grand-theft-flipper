@@ -1782,6 +1782,81 @@ static void handle_play_input(GTFGame* game, InputEvent* input, int dir) {
     }
 }
 
+// --- Cheats ------------------------------------------------------------------
+// Eight arrows typed on the pause menu. U D L R are the arrows, oldest first.
+
+typedef struct {
+    const char* keys;
+    const char* note;
+} Cheat;
+
+static const Cheat CHEATS[] = {
+    {"UUDDLRLR", "All weapons and armor"},
+    {"RRRRUUUU", "+$50,000"},
+    {"LLLLDDDD", "Health and armor full"},
+    {"DDDDDDUU", "Stars cleared"},
+    {"UUUUUUDD", "Five stars!"},
+    {"LRLRUUDD", "Hyperion delivered"},
+    {"RLRLRLUD", "Weather changed"},
+};
+
+static uint16_t cheat_code(const char* keys) {
+    uint16_t code = 0;
+    for(int i = 0; i < 8; i++) {
+        int d = keys[i] == 'U' ? DirUp : keys[i] == 'D' ? DirDown : keys[i] == 'L' ? DirLeft : DirRight;
+        code = (uint16_t)((code << 2) | d);
+    }
+    return code;
+}
+
+static void apply_cheat(GTFGame* game, int which) {
+    Player* p = &game->player;
+    switch(which) {
+    case 0:
+        for(int w = WeaponPistol; w < WEAPON_COUNT; w++) p->ammo[w] = 99;
+        p->armor = 100;
+        break;
+    case 1:
+        p->money += 50000;
+        break;
+    case 2:
+        p->health = 100;
+        p->armor = 100;
+        break;
+    case 3:
+        gtf_set_wanted(game, 0);
+        break;
+    case 4:
+        gtf_set_wanted(game, 5);
+        break;
+    case 5:
+        if(!gtf_spawn_player_car(game, GTF_MODEL_HYPERION, p->x, p->y)) {
+            game->cheat_note = "No room for a car here";
+            return;
+        }
+        break;
+    default:
+        game->weather = (Weather)((game->weather + 1) % 3);
+        game->weather_timer = 120 * TICKS_PER_SECOND;
+        break;
+    }
+    game->cheat_note = CHEATS[which].note;
+}
+
+static void cheat_key(GTFGame* game, int dir) {
+    game->cheat_keys = (uint16_t)((game->cheat_keys << 2) | dir);
+    if(game->cheat_count < 8) game->cheat_count++;
+    if(game->cheat_count < 8) return; // a whole fresh code each time
+    for(size_t i = 0; i < sizeof(CHEATS) / sizeof(CHEATS[0]); i++) {
+        if(game->cheat_keys != cheat_code(CHEATS[i].keys)) continue;
+        apply_cheat(game, (int)i);
+        game->cheat_note_until = game->tick + 2 * TICKS_PER_SECOND;
+        game->cheat_count = 0; // start over
+        gtf_buzz(game, true);
+        return;
+    }
+}
+
 // Screens where Down moves a selection, scrolls or pans.
 static bool down_scrolls(GameState state) {
     switch(state) {
@@ -1856,6 +1931,10 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
         if(down_swallow(game, raw)) return;
         handle_play_input(game, raw, dir);
         return;
+    }
+    // Cheats are typed on the pause menu.
+    if(game->state == GameStateMenu && game->has_game && dir >= 0 && raw->type == InputTypePress) {
+        cheat_key(game, dir);
     }
     // A direction let go while a menu was up isn't held any more.
     if(dir >= 0 && raw->type == InputTypeRelease) game->pad_held &= (uint8_t)~(1 << dir);
