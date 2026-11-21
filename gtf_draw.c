@@ -571,6 +571,12 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
     }
     if(banner) {
         int w = canvas_string_width(canvas, banner) + 8;
+        if(banner == house_banner && w > SCREEN_W && !strncmp(house_banner, "For sale: ", 10)) {
+            // Long house names: "Sale:" instead of "For sale:" so the line fits.
+            memmove(house_banner, house_banner + 4, strlen(house_banner + 4) + 1);
+            house_banner[0] = 'S';
+            w = canvas_string_width(canvas, banner) + 8;
+        }
         int x = game->message_timer > 0 ? (SCREEN_W - w) / 2 : SCREEN_W - w;
         canvas_set_color(canvas, ColorBlack);
         canvas_draw_rbox(canvas, x, 53, w, 11, 2);
@@ -1152,10 +1158,10 @@ static void draw_dealer(Canvas* canvas, GTFGame* game) {
     canvas_set_font(canvas, FontSecondary);
     snprintf(buf, sizeof(buf), "%d km/h", (int)(m->top_speed * 45));
     canvas_draw_str(canvas, 46, 30, "Top");
-    draw_bar(canvas, 64, 25, 30, m->top_speed, 5.0f);
-    canvas_draw_str(canvas, 97, 30, buf);
+    draw_bar(canvas, 64, 25, 24, m->top_speed, 5.0f);
+    canvas_draw_str_aligned(canvas, 127, 30, AlignRight, AlignBottom, buf);
     canvas_draw_str(canvas, 46, 38, "Acc");
-    draw_bar(canvas, 64, 33, 30, m->accel, 0.38f);
+    draw_bar(canvas, 64, 33, 24, m->accel, 0.38f);
     snprintf(buf, sizeof(buf), "%s%s", gtf_rarity_names[m->rarity], m->kind == GTF_KIND_BIKE ? " bike" : "");
     canvas_draw_str(canvas, 46, 46, buf);
 
