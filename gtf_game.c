@@ -7,6 +7,7 @@
 #include "gtf_jobs.h"
 #include "gtf_extras.h"
 #include "gtf_loading.h"
+#include "gtf_rampage.h"
 
 static uint32_t rand_seed = 42;
 
@@ -359,6 +360,7 @@ void gtf_game_init(GTFGame* game) {
     game->mutex = mutex;
     game->running = true;
     game->state = GameStateLoading;
+    game->rampage.active = -1;
     game->tip = (uint8_t)(furi_get_tick() % 251);
     game->weather_timer = 60 * TICKS_PER_SECOND;
 }
@@ -374,6 +376,8 @@ void gtf_reset_world(GTFGame* game, float x, float y) {
     memset(game->particles, 0, sizeof(game->particles));
     memset(game->weapon_timer, 0, sizeof(game->weapon_timer));
     memset(&game->job, 0, sizeof(Job));
+    gtf_rampage_cancel(game);
+    game->rampage.cooldown = 0;
     game->shake = 0;
     game->message = NULL;
     game->message_timer = 0;
@@ -487,6 +491,7 @@ static void kill_npc(GTFGame* game, NPC* npc, int money) {
     npc->active = false;
     game->player.money += money;
     game->stats.people_wasted++;
+    gtf_rampage_kill(game);
     NpcRole role = npc->role;
     npc->role = NpcRolePed;
     if(role == NpcRoleCriminal) {
@@ -1470,6 +1475,7 @@ static void play_tick(GTFGame* game) {
     gtf_property_tick(game);
     if(game->state != GameStatePlaying) return;
     gtf_job_tick(game);
+    gtf_rampage_tick(game);
     gtf_extras_tick(game);
     update_particles(game);
     update_area_name(game);
@@ -1794,16 +1800,33 @@ static bool down_scrolls(GameState state) {
     }
 }
 
+// After a Down press has acted as OK, drops everything else it sends: the rest until it's let
+// go, and a Short or Long arriving just after the release (the Flipper's order varies).
+// Returns true if the event should be ignored.
+static bool down_swallow(GTFGame* game, const InputEvent* e) {
+    if(e->key != InputKeyDown) return false;
+    if(e->type == InputTypePress) {
+        game->down_used = false;
+        game->down_grace = 0;
+        return false;
+    }
+    if(e->type == InputTypeRelease) {
+        bool used = game->down_used;
+        if(used) game->down_grace = furi_get_tick() + 100;
+        game->down_used = false;
+        return used;
+    }
+    if(game->down_used) return true;
+    return game->down_grace && (int32_t)(game->down_grace - furi_get_tick()) > 0;
+}
+
 // Down doubles as OK on every screen outside the game itself: a tap where there's nothing to
 // scroll, a hold where there is. Returns false if the event should be dropped.
 static bool down_as_ok(GTFGame* game, InputEvent* input, InputEvent* out) {
     *out = *input;
     if(input->key != InputKeyDown) return true;
-    if(input->type == InputTypeRelease) {
-        game->down_used = false;
-        return false;
-    }
-    if(game->down_used) return false; // the rest of a press that already acted
+    if(down_swallow(game, input)) return false;
+    if(input->type == InputTypeRelease) return false;
     bool scrolls = down_scrolls(game->state);
     if(input->type == InputTypePress) {
         if(scrolls) return false; // wait: a tap moves, a hold selects
@@ -1829,11 +1852,8 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
     int dir = key_to_dir(raw->key);
 
     if(game->state == GameStatePlaying) {
-        if(raw->key == InputKeyDown && game->down_used) {
-            // Still holding the Down that picked a menu item: don't start walking.
-            if(raw->type == InputTypeRelease) game->down_used = false;
-            return;
-        }
+        // The rest of the Down that picked a menu item mustn't start you walking.
+        if(down_swallow(game, raw)) return;
         handle_play_input(game, raw, dir);
         return;
     }
@@ -1877,6 +1897,9 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
         if(press || input->key == InputKeyUp || input->key == InputKeyDown) handle_menu(game, input->key);
         return;
     case GameStateBriefing:
+        if(press && game->story.page == 0 && (input->key == InputKeyLeft || input->key == InputKeyRight)) {
+            gtf_story_pick(game, input->key == InputKeyRight ? 1 : -1);
+        }
         if(ok && ++game->story.page >= briefing_pages(game)) gtf_story_start_mission(game);
         if(back) to_menu(game);
         return;

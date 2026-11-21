@@ -8,6 +8,7 @@
 #include "gtf_jobs.h"
 #include "gtf_extras.h"
 #include "gtf_loading.h"
+#include "gtf_rampage.h"
 
 _Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
 
@@ -468,7 +469,7 @@ static void draw_radio(Canvas* canvas, GTFGame* game) {
     int h = title[0] ? 20 : 12;
     int x = (SCREEN_W - w) / 2;
     // Just under the top of the HUD, clear of the car in the middle; below the timer if one runs.
-    int32_t timer = game->mode == ModeStory ? game->story.timer : game->job.timer;
+    int32_t timer = gtf_rampage_timer(game) ? (int32_t)gtf_rampage_timer(game) : game->mode == ModeStory ? game->story.timer : game->job.timer;
     int y = timer > 0 ? 22 : 11;
     canvas_set_color(canvas, ColorBlack);
     canvas_draw_rbox(canvas, x, y, w, h, 3);
@@ -518,6 +519,20 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
         canvas_draw_line(canvas, 3, y + 2, 6, y + 2);
         canvas_draw_frame(canvas, 10, y + 2, 32, 5);
         if(!danger && car->health > 0) canvas_draw_box(canvas, 11, y + 3, (car->health * 30) / 100, 3);
+
+        // Speedometer, under the money (same scale as the dealer's top speeds). It steps aside
+        // for the few seconds the radio station's name is up.
+        char kmh[20];
+        int speed = (int)(fabsf(game->player.car_speed) * 45.0f + 0.5f);
+        snprintf(kmh, sizeof(kmh), "%d km/h", speed > 999 ? 999 : speed);
+        int kw = canvas_string_width(canvas, kmh) + 6;
+        if(game->tick >= game->radio_banner) {
+            canvas_set_color(canvas, ColorWhite);
+            canvas_draw_rbox(canvas, SCREEN_W - kw, 10, kw, 9, 2);
+            canvas_set_color(canvas, ColorBlack);
+            canvas_draw_rframe(canvas, SCREEN_W - kw, 10, kw, 9, 2);
+            canvas_draw_str_aligned(canvas, SCREEN_W - 3, 17, AlignRight, AlignBottom, kmh);
+        }
     }
 
     // Wanted stars; they flash while the chase is on.
@@ -560,7 +575,7 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
         canvas_draw_str(canvas, icon->w + 2, 62, ammo);
     }
 
-    int32_t timer = game->mode == ModeStory ? game->story.timer : game->job.timer;
+    int32_t timer = gtf_rampage_timer(game) ? (int32_t)gtf_rampage_timer(game) : game->mode == ModeStory ? game->story.timer : game->job.timer;
     if(timer > 0) {
         int secs = (int)(timer / TICKS_PER_SECOND);
         char t[16];
@@ -897,6 +912,11 @@ static void draw_briefing(Canvas* canvas, GTFGame* game) {
     canvas_set_font(canvas, FontPrimary);
     canvas_set_color(canvas, ColorWhite);
     canvas_draw_str(canvas, 3, 9, title);
+    if(game->story.page == 0 && canvas_string_width(canvas, title) < 108) {
+        // Arrows when Left/Right can pick another mission you've reached.
+        if(gtf_story_can_pick(game, -1)) draw_arrow(canvas, 114, 5, DirLeft, 2);
+        if(gtf_story_can_pick(game, 1)) draw_arrow(canvas, 122, 5, DirRight, 2);
+    }
     canvas_set_color(canvas, ColorBlack);
     canvas_set_font(canvas, FontSecondary);
     draw_lines(canvas, 3, 21, gtf_story_page(game, game->story.page), 9);
@@ -1470,6 +1490,26 @@ static void draw_jobs(Canvas* canvas, GTFGame* game) {
     canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, hint);
 }
 
+// How much of the game is done: story missions count for half, hidden packages for a third,
+// and collecting the cars on sale for the rest.
+static int completion(GTFGame* game) {
+    bool have[GTF_CAR_TYPES] = {false};
+    int models = 0;
+    for(int h = 0; h < GTF_HOUSE_COUNT; h++) {
+        for(int k = 0; k < MAX_GARAGE; k++) {
+            int t = game->garage[h][k] - 1;
+            if(t >= 0 && t < GTF_CAR_TYPES && !have[t]) {
+                have[t] = true;
+                models++;
+            }
+        }
+    }
+    if(models > GTF_DEALER_COUNT) models = GTF_DEALER_COUNT;
+    int pct = game->story.saved * 50 / gtf_mission_count + gtf_packages_found(game) * 30 / GTF_PACKAGE_COUNT +
+              models * 20 / GTF_DEALER_COUNT;
+    return pct > 100 ? 100 : pct;
+}
+
 // One line of the stats page. Built on demand so the page never needs every line in memory.
 static void stats_row(GTFGame* game, int i, char* row, size_t size) {
     const Stats* st = &game->stats;
@@ -1482,29 +1522,32 @@ static void stats_row(GTFGame* game, int i, char* row, size_t size) {
         snprintf(row, size, "Lowest free  %u KB", (unsigned)(memmgr_get_minimum_free_heap() / 1024));
         break;
     case 2:
-        snprintf(row, size, "Play time  %luh %02lum", (unsigned long)(st->play_seconds / 3600), (unsigned long)(st->play_seconds / 60 % 60));
+        snprintf(row, size, "Completion  %d%%", completion(game));
         break;
     case 3:
+        snprintf(row, size, "Play time  %luh %02lum", (unsigned long)(st->play_seconds / 3600), (unsigned long)(st->play_seconds / 60 % 60));
+        break;
+    case 4:
         // One tile is about 28 m and 8 pixels; distances are stored in hundredths of a pixel.
         snprintf(row, size, "Driven  %lu.%lu km", (unsigned long)(st->driven / 100 * 35 / 10000), (unsigned long)(st->driven / 100 * 35 / 1000 % 10));
         break;
-    case 4:
+    case 5:
         snprintf(row, size, "Walked  %lu.%lu km", (unsigned long)(st->walked / 100 * 35 / 10000), (unsigned long)(st->walked / 100 * 35 / 1000 % 10));
         break;
-    case 5: snprintf(row, size, "Story missions  %d/%d", game->story.saved, gtf_mission_count); break;
-    case 6: snprintf(row, size, "Packages  %d/%d", gtf_packages_found(game), GTF_PACKAGE_COUNT); break;
-    case 7: snprintf(row, size, "Cars stolen  %u", st->cars_stolen); break;
-    case 8: snprintf(row, size, "Cars blown up  %u", st->cars_blown_up); break;
-    case 9: snprintf(row, size, "People wasted  %u", st->people_wasted); break;
-    case 10: snprintf(row, size, "Cops wasted  %u", st->cops_wasted); break;
-    case 11: snprintf(row, size, "Choppers downed  %u", st->helis_downed); break;
-    case 12: snprintf(row, size, "Tanks destroyed  %u", st->tanks_destroyed); break;
-    case 13: snprintf(row, size, "Taxi fares  %u", st->taxi_fares); break;
-    case 14: snprintf(row, size, "Deliveries  %u", st->deliveries); break;
-    case 15: snprintf(row, size, "Criminals caught  %u", st->criminals_caught); break;
-    case 16: snprintf(row, size, "Stores robbed  %u", st->stores_robbed); break;
-    case 17: snprintf(row, size, "Wasted %u  Busted %u", st->times_wasted, st->times_busted); break;
-    case 18: snprintf(row, size, "Highest wanted  %u stars", st->max_wanted); break;
+    case 6: snprintf(row, size, "Story missions  %d/%d", game->story.saved, gtf_mission_count); break;
+    case 7: snprintf(row, size, "Packages  %d/%d", gtf_packages_found(game), GTF_PACKAGE_COUNT); break;
+    case 8: snprintf(row, size, "Cars stolen  %u", st->cars_stolen); break;
+    case 9: snprintf(row, size, "Cars blown up  %u", st->cars_blown_up); break;
+    case 10: snprintf(row, size, "People wasted  %u", st->people_wasted); break;
+    case 11: snprintf(row, size, "Cops wasted  %u", st->cops_wasted); break;
+    case 12: snprintf(row, size, "Choppers downed  %u", st->helis_downed); break;
+    case 13: snprintf(row, size, "Tanks destroyed  %u", st->tanks_destroyed); break;
+    case 14: snprintf(row, size, "Taxi fares  %u", st->taxi_fares); break;
+    case 15: snprintf(row, size, "Deliveries  %u", st->deliveries); break;
+    case 16: snprintf(row, size, "Criminals caught  %u", st->criminals_caught); break;
+    case 17: snprintf(row, size, "Stores robbed  %u", st->stores_robbed); break;
+    case 18: snprintf(row, size, "Wasted %u  Busted %u", st->times_wasted, st->times_busted); break;
+    case 19: snprintf(row, size, "Highest wanted  %u stars", st->max_wanted); break;
     default:
         gtf_format_money(money, sizeof(money), (uint32_t)(st->most_money > 0 ? st->most_money : 0));
         snprintf(row, size, "Most money  %s", money);
@@ -1647,6 +1690,20 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
 
     draw_shop_markers(canvas, game, cam_x, cam_y);
     draw_house_markers(canvas, game, cam_x, cam_y);
+
+    // Rampage skulls.
+    static const uint8_t SKULL[] = {0x3e, 0x7f, 0x49, 0x49, 0x7f, 0x36, 0x2a};
+    for(int i = 0; i < RAMPAGE_COUNT; i++) {
+        float rx, ry;
+        if(!gtf_rampage_marker(game, i, &rx, &ry)) continue;
+        int sx = (int)rx - cam_x, sy = (int)ry - cam_y - (int)((game->tick / 5) % 2);
+        if(!on_screen(sx, sy, 8)) continue;
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_rbox(canvas, sx - 5, sy - 5, 11, 11, 2);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_rframe(canvas, sx - 5, sy - 5, 11, 11, 2);
+        canvas_draw_xbm(canvas, sx - 3, sy - 3, 7, 7, SKULL);
+    }
 
     for(int i = 0; i < GTF_PLANE_COUNT; i++) {
         int sx = gtf_plane_spots[i].tx * TILE_SIZE + TILE_SIZE / 2 - cam_x;

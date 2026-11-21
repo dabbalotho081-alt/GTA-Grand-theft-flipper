@@ -571,13 +571,32 @@ void gtf_story_next(GTFGame* game) {
         game->state = GameStateStoryEnd;
         return;
     }
-    save(next);
+    // Replaying an earlier mission never moves your progress back.
+    if(next > game->story.saved) {
+        save(next);
+        game->story.saved = next;
+    }
     gtf_extras_save(game);
-    game->story.saved = next;
     game->story.mission = next;
     game->story.page = 0;
     game->state = GameStateBriefing;
     gtf_story_page_count(game); // read it now, not while drawing
+}
+
+// Left/Right on a briefing: any mission up to the furthest one reached.
+void gtf_story_pick(GTFGame* game, int delta) {
+    int last = game->story.saved < gtf_mission_count ? game->story.saved : gtf_mission_count - 1;
+    int m = game->story.mission + delta;
+    if(m < 0 || m > last) return;
+    game->story.mission = (uint8_t)m;
+    game->story.page = 0;
+    gtf_story_page_count(game);
+}
+
+bool gtf_story_can_pick(GTFGame* game, int delta) {
+    int last = game->story.saved < gtf_mission_count ? game->story.saved : gtf_mission_count - 1;
+    int m = game->story.mission + delta;
+    return m >= 0 && m <= last;
 }
 
 void gtf_story_target_killed(GTFGame* game) {

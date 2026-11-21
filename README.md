@@ -106,7 +106,8 @@ has to take them apart piece by piece.
 | 35 | The Vault | Steal the cash van at Potsdamer Platz and get it to the Spandauer Zitadelle in 4 minutes with 4 stars |
 | 36 | Last Word | Hold the Brandenburger Tor for 45 seconds against a 5-star manhunt |
 
-Each mission opens with a briefing. During play, an arrow points to the objective (a place, a
+Each mission opens with a briefing. On its first page, Left and Right pick any mission you've
+already reached, to replay it (your progress never goes back). During play, an arrow points to the objective (a place, a
 target, a car to steal or wreck, a pier, the helicopter or tank, or the nearest shop you need) and a timer shows when one is running.
 Some missions hand you cash, a weapon or body armor at the start. In survival missions the heat
 never drops: stay alive until the timer runs out. If you fail, OK retries the mission. Progress is saved to the SD card, so the
@@ -265,11 +266,29 @@ but the helicopter can. Boats can't be bought or parked in a garage.
 - **Weather:** spells of rain come and go, and in December to February (by your Flipper's clock)
   it snows instead. Wet roads lower grip, so top speed and braking drop (snow more than rain).
 
+### Rampages (Classic mode)
+
+Six skull markers sit around Berlin. Walk into one and it hands you a weapon and starts the
+clock: waste enough people in time and you're paid. Each can be won once per session; if you
+fail, the skull comes back after ten seconds.
+
+| Where | Weapon | Goal | Reward |
+|-------|--------|------|--------|
+| Warschauer Strasse | Pistol | 6 in 45 s | $1,500 |
+| Kottbusser Tor | SMG | 10 in 60 s | $2,500 |
+| Hermannplatz | Shotgun | 8 in 60 s | $2,500 |
+| Mauerpark | SMG | 12 in 75 s | $3,000 |
+| Gesundbrunnen | Shotgun | 10 in 75 s | $3,000 |
+| Kurfuerstendamm | Rockets | 15 in 90 s | $5,000 |
+
 ### Stats and settings
 
 The pause menu has a **Stats** page (play time, distance driven and walked, cars stolen, cars
 blown up, fares, deliveries, criminals caught, packages and more) and a **Settings** page to
-turn vibration, the loading music, the car radio, weather and the intro slideshow on or off. The Flipper vibrates on crashes, hits
+turn vibration, the loading music, the car radio, weather and the intro slideshow on or off.
+Stats also shows a **completion** percentage: story missions count for half, hidden packages
+for 30% and collecting the cars on sale for 20%. While driving, a speedometer shows under your
+money. The Flipper vibrates on crashes, hits
 and explosions.
 
 ### Pedestrians

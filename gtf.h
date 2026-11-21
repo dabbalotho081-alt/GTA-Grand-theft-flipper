@@ -13,7 +13,7 @@
 
 #define SCREEN_W 128
 #define SCREEN_H 64
-#define STATS_ROW_COUNT 20 // lines on the Stats page
+#define STATS_ROW_COUNT 21 // lines on the Stats page
 #define TICKS_PER_SECOND 20
 
 #define TILE_SIZE 8
@@ -153,6 +153,16 @@ typedef struct {
 } Car;
 
 #define RADIO_OFF 0xFF
+#define RAMPAGE_COUNT 6
+
+typedef struct {
+    int8_t active; // the rampage running, or -1
+    uint16_t timer;
+    uint8_t kills;
+    uint8_t done; // won this session, one bit each
+    uint16_t cooldown; // after a failed one, before a marker starts another
+    int16_t x[RAMPAGE_COUNT], y[RAMPAGE_COUNT]; // marker spots, found once you're near (0: not yet)
+} Rampage;
 #define RADIO_BANNER_TICKS 60
 
 typedef enum {
@@ -347,6 +357,8 @@ typedef struct {
     uint32_t skip_since;
     uint32_t skip_hint_until; // a tap shows how to skip
     bool down_used; // this Down press already acted as OK
+    uint32_t down_grace; // ms tick: until then, a late Short or Long from that press is ignored
+    Rampage rampage;
     uint8_t pad_held; // direction buttons physically down
     uint8_t tap_ticks[4]; // a tapped direction keeps going this many more ticks
     uint32_t controls_until; // tick until the controls card shows

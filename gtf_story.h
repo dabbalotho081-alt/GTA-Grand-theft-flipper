@@ -54,6 +54,8 @@ void gtf_story_start_mission(GTFGame* game);
 void gtf_story_tick(GTFGame* game);
 void gtf_story_fail(GTFGame* game, const char* reason);
 void gtf_story_next(GTFGame* game);
+void gtf_story_pick(GTFGame* game, int delta); // choose another unlocked mission
+bool gtf_story_can_pick(GTFGame* game, int delta);
 void gtf_story_target_killed(GTFGame* game);
 void gtf_story_vehicle_destroyed(GTFGame* game, bool tank);
 bool gtf_story_target(GTFGame* game, float* x, float* y);
