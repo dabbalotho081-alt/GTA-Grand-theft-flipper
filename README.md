@@ -47,6 +47,9 @@ Terminal 1.
 | Back (tap) | Switch weapon | Change radio station (bikes: get off) |
 | Back (hold) | Pause menu | Pause menu |
 
+Tapping a direction takes a step; holding it keeps you going. The first time you start playing,
+a card shows these controls until you move.
+
 **Down works as OK** on every screen outside the game itself, in case your OK button is awkward
 to reach (or broken). On screens with nothing to scroll (title, briefings, mission passed or
 failed, Wasted, Busted) tap Down. In menus, shops, settings and the map, tap Down to move and
@@ -385,6 +388,10 @@ anything it doesn't need every frame on the SD card and loads it only while it's
 | `briefings.txt`, mission briefings | a briefing is on screen (256 bytes) |
 | `overview.gtfbmp`, the city overview | the City Map or the estate agent is open (4.4 KB) |
 | `loading.gtfpix`, the photos | the loading screen runs, one photo at a time (2 KB) |
+
+Free RAM is shown in the top-right corner of the title screen and at the top of the **Stats**
+page (with the lowest it has been since the Flipper started), which helps if the app won't open
+or stops responding on your Flipper.
 
 Vehicle sprites are stored facing up only, and turned and shaded as they're drawn. Together this
 keeps the app's code and data to about 75 KB.

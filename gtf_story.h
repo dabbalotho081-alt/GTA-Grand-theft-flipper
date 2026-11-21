@@ -60,4 +60,5 @@ bool gtf_story_target(GTFGame* game, float* x, float* y);
 
 // Briefings are in files/briefings.txt and read from the SD card when needed.
 int gtf_story_page_count(GTFGame* game);
+int gtf_story_pages_loaded(GTFGame* game); // -1 until loaded
 const char* gtf_story_page(GTFGame* game, int page);

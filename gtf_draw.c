@@ -385,6 +385,19 @@ static void draw_particles(Canvas* canvas, GTFGame* game, int cam_x, int cam_y, 
     }
 }
 
+// How to play, shown for a few seconds the first time play starts, until you move.
+static void draw_controls(Canvas* canvas, GTFGame* game) {
+    if(game->tick >= game->controls_until || game->player.in_car) return;
+    static const char* const LINES[] = {"Arrows: walk and drive", "OK: steal a car / shoot", "Back: switch weapon", "Hold Back: menu"};
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_rbox(canvas, 7, 11, 114, 40, 3);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_rframe(canvas, 8, 12, 112, 38, 2);
+    canvas_set_font(canvas, FontSecondary);
+    for(int i = 0; i < 4; i++) canvas_draw_str_aligned(canvas, 64, 14 + i * 9, AlignCenter, AlignTop, LINES[i]);
+    canvas_set_color(canvas, ColorBlack);
+}
+
 // The station name, GTA-style, when you get in or change station.
 static void draw_radio(Canvas* canvas, GTFGame* game) {
     const Player* p = &game->player;
@@ -512,6 +525,7 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
         canvas_set_color(canvas, ColorBlack);
     }
     draw_radio(canvas, game);
+    draw_controls(canvas, game);
 
     // Objective messages take over the bottom banner for a few seconds.
     const char* banner = game->message_timer > 0 ? game->message : game->area_name;
@@ -740,6 +754,18 @@ static void draw_title(Canvas* canvas, GTFGame* game) {
     canvas_draw_str_aligned(canvas, 53, 3, AlignCenter, AlignTop, "GRAND THEFT");
     canvas_draw_str_aligned(canvas, 53, 12, AlignCenter, AlignTop, "FLIPPER: BERLIN");
 
+    // Free RAM in KB, top right: handy for working out "won't open" or freezes on a device.
+    char ram[12];
+    unsigned kb = (unsigned)(memmgr_get_free_heap() / 1024);
+    snprintf(ram, sizeof(ram), "%uK", kb > 999 ? 999 : kb);
+    canvas_set_font(canvas, FontSecondary);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_rbox(canvas, 106, 1, 21, 10, 2);
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_rframe(canvas, 106, 1, 21, 10, 2);
+    canvas_draw_str_aligned(canvas, 116, 9, AlignCenter, AlignBottom, ram);
+    canvas_set_font(canvas, FontPrimary);
+
     // A tip, changing every few seconds.
     const char* tip = TIPS[(game->tip + game->tick / 80) % (sizeof(TIPS) / sizeof(TIPS[0]))];
     canvas_set_font(canvas, FontSecondary);
@@ -820,7 +846,7 @@ static void draw_briefing(Canvas* canvas, GTFGame* game) {
     canvas_set_font(canvas, FontSecondary);
     draw_lines(canvas, 3, 21, gtf_story_page(game, game->story.page), 9);
 
-    int pages = gtf_story_page_count(game);
+    int pages = gtf_story_pages_loaded(game);
     if(pages < 1) pages = 1;
     for(int i = 0; i < pages; i++) {
         if(i == game->story.page) {
@@ -1389,38 +1415,57 @@ static void draw_jobs(Canvas* canvas, GTFGame* game) {
     canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, hint);
 }
 
-static void draw_stats(Canvas* canvas, GTFGame* game) {
+// One line of the stats page. Built on demand so the page never needs every line in memory.
+static void stats_row(GTFGame* game, int i, char* row, size_t size) {
     const Stats* st = &game->stats;
-    char rows[18][32];
     char money[16];
-    int n = 0;
-    snprintf(rows[n++], 32, "Play time  %luh %02lum", (unsigned long)(st->play_seconds / 3600), (unsigned long)(st->play_seconds / 60 % 60));
-    // One tile is about 28 m and 8 pixels; distances are stored in hundredths of a pixel.
-    snprintf(rows[n++], 32, "Driven  %lu.%lu km", (unsigned long)(st->driven / 100 * 35 / 10000), (unsigned long)(st->driven / 100 * 35 / 1000 % 10));
-    snprintf(rows[n++], 32, "Walked  %lu.%lu km", (unsigned long)(st->walked / 100 * 35 / 10000), (unsigned long)(st->walked / 100 * 35 / 1000 % 10));
-    snprintf(rows[n++], 32, "Story missions  %d/%d", game->story.saved, gtf_mission_count);
-    snprintf(rows[n++], 32, "Packages  %d/%d", gtf_packages_found(game), GTF_PACKAGE_COUNT);
-    snprintf(rows[n++], 32, "Cars stolen  %u", st->cars_stolen);
-    snprintf(rows[n++], 32, "Cars blown up  %u", st->cars_blown_up);
-    snprintf(rows[n++], 32, "People wasted  %u", st->people_wasted);
-    snprintf(rows[n++], 32, "Cops wasted  %u", st->cops_wasted);
-    snprintf(rows[n++], 32, "Choppers downed  %u", st->helis_downed);
-    snprintf(rows[n++], 32, "Tanks destroyed  %u", st->tanks_destroyed);
-    snprintf(rows[n++], 32, "Taxi fares  %u", st->taxi_fares);
-    snprintf(rows[n++], 32, "Deliveries  %u", st->deliveries);
-    snprintf(rows[n++], 32, "Criminals caught  %u", st->criminals_caught);
-    snprintf(rows[n++], 32, "Stores robbed  %u", st->stores_robbed);
-    snprintf(rows[n++], 32, "Wasted %u  Busted %u", st->times_wasted, st->times_busted);
-    snprintf(rows[n++], 32, "Highest wanted  %u stars", st->max_wanted);
-    gtf_format_money(money, sizeof(money), (uint32_t)(st->most_money > 0 ? st->most_money : 0));
-    snprintf(rows[n++], 32, "Most money  %s", money);
+    switch(i) {
+    case 0:
+        snprintf(row, size, "Free RAM  %u KB", (unsigned)(memmgr_get_free_heap() / 1024));
+        break;
+    case 1:
+        snprintf(row, size, "Lowest free  %u KB", (unsigned)(memmgr_get_minimum_free_heap() / 1024));
+        break;
+    case 2:
+        snprintf(row, size, "Play time  %luh %02lum", (unsigned long)(st->play_seconds / 3600), (unsigned long)(st->play_seconds / 60 % 60));
+        break;
+    case 3:
+        // One tile is about 28 m and 8 pixels; distances are stored in hundredths of a pixel.
+        snprintf(row, size, "Driven  %lu.%lu km", (unsigned long)(st->driven / 100 * 35 / 10000), (unsigned long)(st->driven / 100 * 35 / 1000 % 10));
+        break;
+    case 4:
+        snprintf(row, size, "Walked  %lu.%lu km", (unsigned long)(st->walked / 100 * 35 / 10000), (unsigned long)(st->walked / 100 * 35 / 1000 % 10));
+        break;
+    case 5: snprintf(row, size, "Story missions  %d/%d", game->story.saved, gtf_mission_count); break;
+    case 6: snprintf(row, size, "Packages  %d/%d", gtf_packages_found(game), GTF_PACKAGE_COUNT); break;
+    case 7: snprintf(row, size, "Cars stolen  %u", st->cars_stolen); break;
+    case 8: snprintf(row, size, "Cars blown up  %u", st->cars_blown_up); break;
+    case 9: snprintf(row, size, "People wasted  %u", st->people_wasted); break;
+    case 10: snprintf(row, size, "Cops wasted  %u", st->cops_wasted); break;
+    case 11: snprintf(row, size, "Choppers downed  %u", st->helis_downed); break;
+    case 12: snprintf(row, size, "Tanks destroyed  %u", st->tanks_destroyed); break;
+    case 13: snprintf(row, size, "Taxi fares  %u", st->taxi_fares); break;
+    case 14: snprintf(row, size, "Deliveries  %u", st->deliveries); break;
+    case 15: snprintf(row, size, "Criminals caught  %u", st->criminals_caught); break;
+    case 16: snprintf(row, size, "Stores robbed  %u", st->stores_robbed); break;
+    case 17: snprintf(row, size, "Wasted %u  Busted %u", st->times_wasted, st->times_busted); break;
+    case 18: snprintf(row, size, "Highest wanted  %u stars", st->max_wanted); break;
+    default:
+        gtf_format_money(money, sizeof(money), (uint32_t)(st->most_money > 0 ? st->most_money : 0));
+        snprintf(row, size, "Most money  %s", money);
+        break;
+    }
+}
 
+static void draw_stats(Canvas* canvas, GTFGame* game) {
+    char row[32];
     header(canvas, "Stats", NULL);
-    for(int i = 0; i < 5 && game->stats_scroll + i < n; i++) {
-        canvas_draw_str(canvas, 3, 21 + i * 9, rows[game->stats_scroll + i]);
+    for(int i = 0; i < 5 && game->stats_scroll + i < STATS_ROW_COUNT; i++) {
+        stats_row(game, game->stats_scroll + i, row, sizeof(row));
+        canvas_draw_str(canvas, 3, 21 + i * 9, row);
     }
     if(game->stats_scroll > 0) draw_arrow(canvas, 122, 14, DirUp, 2);
-    if(game->stats_scroll + 5 < n) draw_arrow(canvas, 122, 60, DirDown, 2);
+    if(game->stats_scroll + 5 < STATS_ROW_COUNT) draw_arrow(canvas, 122, 60, DirDown, 2);
 }
 
 static void draw_settings(Canvas* canvas, GTFGame* game) {

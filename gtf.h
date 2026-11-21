@@ -13,6 +13,7 @@
 
 #define SCREEN_W 128
 #define SCREEN_H 64
+#define STATS_ROW_COUNT 20 // lines on the Stats page
 #define TICKS_PER_SECOND 20
 
 #define TILE_SIZE 8
@@ -31,6 +32,8 @@
 #define MAX_GARAGE 6
 
 #define PLAYER_WALK_SPEED 1.0f
+#define TAP_TICKS 8 // a tapped direction keeps going this long: one real step
+#define CONTROLS_TICKS (8 * TICKS_PER_SECOND)
 #define CAR_BRAKE 0.4f
 #define CAR_FRICTION 0.05f
 #define COP_FOOT_SPEED 0.8f
@@ -340,6 +343,10 @@ typedef struct {
     uint32_t skip_since;
     uint32_t skip_hint_until; // a tap shows how to skip
     bool down_used; // this Down press already acted as OK
+    uint8_t pad_held; // direction buttons physically down
+    uint8_t tap_ticks[4]; // a tapped direction keeps going this many more ticks
+    uint32_t controls_until; // tick until the controls card shows
+    bool controls_shown; // once per run
     uint8_t tip;
     uint8_t keys_held;
     Direction last_key_dir;

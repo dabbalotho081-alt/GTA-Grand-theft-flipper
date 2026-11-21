@@ -93,13 +93,21 @@ static void load_briefing(int mission) {
     }
 }
 
+// Reads the briefing from the SD card. Game thread only: drawing never touches the card.
 int gtf_story_page_count(GTFGame* game) {
     if(briefing_mission != game->story.mission) load_briefing(game->story.mission);
     return briefing_count;
 }
 
+// For drawing: what has already been loaded, without reading the card.
+int gtf_story_pages_loaded(GTFGame* game) {
+    return briefing_mission == game->story.mission ? briefing_count : -1;
+}
+
 const char* gtf_story_page(GTFGame* game, int page) {
-    if(page >= gtf_story_page_count(game)) return "(Briefing missing\non the SD card)";
+    int n = gtf_story_pages_loaded(game);
+    if(n < 0) return "";
+    if(page >= n) return "(Briefing missing\non the SD card)";
     return briefing_pages[page];
 }
 
@@ -480,6 +488,7 @@ void gtf_story_open(GTFGame* game) {
     game->story.page = 0;
     game->has_game = false;
     game->state = GameStateBriefing;
+    gtf_story_page_count(game); // read it now, not while drawing
 }
 
 static int pier_named(GTFGame* game, const char* name) {
@@ -568,6 +577,7 @@ void gtf_story_next(GTFGame* game) {
     game->story.mission = next;
     game->story.page = 0;
     game->state = GameStateBriefing;
+    gtf_story_page_count(game); // read it now, not while drawing
 }
 
 void gtf_story_target_killed(GTFGame* game) {

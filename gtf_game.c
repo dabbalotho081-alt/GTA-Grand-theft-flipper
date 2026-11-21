@@ -1436,6 +1436,16 @@ static void update_player(GTFGame* game) {
 
 // One step of the world. Stops early once the player is wasted or busted.
 static void play_tick(GTFGame* game) {
+    for(int d = 0; d < 4; d++) {
+        if(game->tap_ticks[d] && --game->tap_ticks[d] == 0 && !(game->pad_held & (1 << d))) {
+            game->keys_held &= (uint8_t)~(1 << d);
+        }
+    }
+    if(!game->controls_shown) {
+        // The first time play starts, show how it works.
+        game->controls_shown = true;
+        game->controls_until = game->tick + CONTROLS_TICKS;
+    }
     update_player(game);
     gtf_map_focus(game->player.x, game->player.y);
     if(game->player.fire_cooldown > 0) game->player.fire_cooldown--;
@@ -1477,6 +1487,8 @@ void gtf_game_tick(GTFGame* game) {
         return;
     }
     radio_tick(game);
+    // Briefings come off the SD card here, on the game thread, never while drawing.
+    if(game->state == GameStateBriefing) gtf_story_page_count(game);
     // The overview map only takes up RAM while a map is showing.
     if(game->state == GameStateMap || game->state == GameStateRealty) {
         gtf_overview_load();
@@ -1649,7 +1661,7 @@ static int job_rows(GTFGame* game) {
 
 // Settings: vibration, loading music, weather.
 #define SETTINGS_ROWS 4
-#define STATS_ROWS 18
+#define STATS_ROWS STATS_ROW_COUNT
 
 static bool* setting(GTFGame* game, int row) {
     bool* rows[SETTINGS_ROWS] = {
@@ -1704,12 +1716,24 @@ static void radio_tick(GTFGame* game) {
 
 static void handle_play_input(GTFGame* game, InputEvent* input, int dir) {
     if(dir >= 0) {
+        uint8_t bit = (uint8_t)(1 << dir);
         if(input->type == InputTypePress) {
-            game->keys_held |= (uint8_t)(1 << dir);
+            game->pad_held |= bit;
+            game->keys_held |= bit;
             game->last_key_dir = (Direction)dir;
         } else if(input->type == InputTypeRelease) {
-            game->keys_held &= (uint8_t)~(1 << dir);
+            game->pad_held &= (uint8_t)~bit;
+            if(game->tap_ticks[dir] == 0) game->keys_held &= (uint8_t)~bit;
+        } else if(input->type == InputTypeShort || !(game->pad_held & bit)) {
+            // A tap takes a real step instead of a single pixel. Remotes (like the phone
+            // app's) send taps and long presses without a held button, so those keep
+            // going for a moment too. A real hold just carries on as it is.
+            game->keys_held |= bit;
+            game->last_key_dir = (Direction)dir;
+            uint8_t ticks = input->type == InputTypeShort ? TAP_TICKS : TAP_TICKS * 2;
+            if(game->tap_ticks[dir] < ticks) game->tap_ticks[dir] = ticks;
         }
+        game->controls_until = 0; // they've found the controls
         return;
     }
     Player* p = &game->player;
@@ -1804,6 +1828,8 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
         handle_play_input(game, raw, dir);
         return;
     }
+    // A direction let go while a menu was up isn't held any more.
+    if(dir >= 0 && raw->type == InputTypeRelease) game->pad_held &= (uint8_t)~(1 << dir);
     if(game->state == GameStateLoading) {
         gtf_loading_input(game, raw);
         // Down that skipped the slideshow mustn't also press OK on the title.
