@@ -368,7 +368,7 @@ moves and the logo). See the photo credits below.
 
 ## Car radio
 
-Every car and boat has a radio, GTA-style. Each one comes tuned to a random station; **tap Back**
+Every car and boat has a radio, GTA-style, with seven stations. Each one comes tuned to a random station; **tap Back**
 while driving to flip through the stations and then off. The station name and the song playing
 show up as you get in or change station, and the car remembers its station. Bikes have no radio.
 
@@ -383,6 +383,8 @@ under **Settings > Car radio**, and stays quiet in silent (stealth) mode.
 | West Coast 92 | G-funk | DJ Kurfuerst - "Low Rider Allee", Kiez Kartell - "Sonnenallee Sunset" |
 | Klassik 1800 | Classical | Beethoven - "Ode an die Freude" and "Fuer Elise", Grieg - "In the Hall of the Mountain King" (getting faster and faster) |
 | Ostrock 89 | Rock | Die Plattenbauer - "Trabant Turbo", Grenzgang - "Mauerspecht" |
+| Schlager 1-2-3 | Schlager | Die Froehlichen Fuenf - "Spreewaldgurke" (a polka), Heidi und die Herzbuben - "Sommer am Wannsee" |
+| Kiez Punk | Punk | Die Abrissbirnen - "Spaeti bis Sechs", Kabelbrand - "U8 nach Nirgendwo" |
 
 All the artists are made up and all the songs are original, except the Klassik station's
 public-domain pieces. Each station runs 1.5 to 2 minutes before it loops. The Flipper's speaker

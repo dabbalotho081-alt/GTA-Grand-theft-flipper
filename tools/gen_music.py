@@ -449,6 +449,165 @@ def mauerspecht():
     return s
 
 
+# --- Schlager 1-2-3: oom-pah and disco Schlager -------------------------------------------------
+
+def beat_bar(song, roots, melody):
+    """A 4/4 bar on a sixteenth grid with a bass "oom" on each beat (one root per beat) and the
+    melody (note, eighths) in between: the pumped bar again, with a root for every beat."""
+    grid = []
+    for name, eighths in melody:
+        for u in range(eighths * 2):
+            grid.append((name, u == 0))
+    assert len(grid) == 16, melody
+    u = 0
+    while u < 16:
+        if u % 4 == 0:
+            song.note(roots[u // 4], 1, FX_KICK)
+            u += 1
+            continue
+        name = grid[u][0]
+        length = 1
+        while u + length < 16 and (u + length) % 4 and grid[u + length][0] == name and not grid[u + length][1]:
+            length += 1
+        if name == "-":
+            song.rest(length)
+        else:
+            held = u + length < 16 and (u + length) % 4 == 0 and grid[u + length][0] == name
+            song.note(name, length, (FX_VIB if length >= 3 else 0) | (FX_LEG if held else 0))
+        u += length
+
+
+def spreewaldgurke():
+    """A fast polka in C: oom-pah, a bouncy tune, a trio in F, and the tune again."""
+    s = Song("Spreewaldgurke", "Die Froehlichen Fuenf", 75)
+    chords = {"C": ("C3", "E4 G4"), "G": ("G2", "D4 G4"), "F": ("F3", "A4 C5")}
+
+    def oompah(ch, beats=4):
+        root, pah = chords[ch]
+        a, b = pah.split()
+        for k in range(beats):
+            s.seq(f"{root}! -" + f" {a}. {b}." if k % 2 else f"{root}! - {up(root)}. -")
+
+    for ch in ["C", "C", "G", "C"]:
+        oompah(ch)
+    tune = [
+        ("C", [("E5", 1), ("G5", 1), ("E5", 1), ("C5", 1), ("D5", 1), ("E5", 1), ("F5", 1), ("D5", 1)]),
+        ("G", [("D5", 1), ("F5", 1), ("D5", 1), ("B4", 1), ("C5", 1), ("D5", 1), ("E5", 1), ("C5", 1)]),
+        ("C", [("C5", 1), ("E5", 1), ("G5", 1), ("C6", 1), ("B5", 1), ("G5", 1), ("A5", 1), ("G5", 1)]),
+        ("C", [("G5", 2), ("E5", 2), ("C5", 2), ("-", 2)]),
+        ("F", [("F5", 1), ("A5", 1), ("F5", 1), ("C5", 1), ("D5", 1), ("F5", 1), ("A5", 1), ("F5", 1)]),
+        ("C", [("E5", 1), ("G5", 1), ("E5", 1), ("C5", 1), ("E5", 1), ("G5", 1), ("C6", 1), ("G5", 1)]),
+        ("G", [("D5", 1), ("G5", 1), ("F5", 1), ("D5", 1), ("B4", 1), ("D5", 1), ("G5", 1), ("B4", 1)]),
+        ("C", [("C5", 2), ("G4", 2), ("C5", 4)]),
+    ]
+    roots = {"C": "C3", "G": "G2", "F": "F3"}
+    for rep in range(2):
+        for ch, mel in tune:
+            beat_bar(s, [roots[ch], up(roots[ch]) if ch != "G" else "D3", roots[ch], "G2" if ch == "C" else roots[ch]], mel)
+    # Trio in F: a slower, singing tune.
+    trio = [
+        ("F", [("A5", 3), ("G5", 1), ("F5", 2), ("C5", 2)]),
+        ("C", [("G5", 3), ("F5", 1), ("E5", 2), ("C5", 2)]),
+        ("C", [("E5", 2), ("G5", 2), ("C6", 2), ("B5", 1), ("A5", 1)]),
+        ("F", [("A5", 6), ("-", 2)]),
+    ]
+    for ch, mel in trio * 2:
+        beat_bar(s, [roots[ch], roots[ch], roots[ch], roots[ch]], mel)
+    for ch, mel in tune:
+        beat_bar(s, [roots[ch], up(roots[ch]) if ch != "G" else "D3", roots[ch], "G2" if ch == "C" else roots[ch]], mel)
+    s.seq("C3! C6:3 - G2! - C3! C5:6~")
+    return s
+
+
+def sommer_am_wannsee():
+    """Disco Schlager in G at 120 BPM: octave bass, a sunny chorus, and a key change at the end."""
+    s = Song("Sommer am Wannsee", "Heidi und die Herzbuben", 125)
+    prog = [("G", "G3"), ("D", "D3"), ("Em", "E3"), ("C", "C3")]
+    for _ in range(2):
+        for _, r in prog:
+            for _ in range(4):
+                s.seq(f"{r}! - {up(r)}. -")
+    verse = [
+        [("B4", 2), ("D5", 2), ("G5", 3), ("F#5", 1)],
+        [("A5", 4), ("F#5", 2), ("D5", 2)],
+        [("E5", 2), ("G5", 2), ("B5", 3), ("A5", 1)],
+        [("G5", 4), ("E5", 2), ("C5", 2)],
+    ]
+    chorus = [
+        [("D5", 1), ("G5", 1), ("G5", 2), ("A5", 1), ("B5", 1), ("B5", 2)],
+        [("A5", 2), ("F#5", 2), ("D5", 4)],
+        [("E5", 1), ("G5", 1), ("B5", 2), ("C6", 1), ("B5", 1), ("A5", 2)],
+        [("G5", 2), ("E5", 2), ("C5", 2), ("D5", 2)],
+    ]
+    for part in (verse, verse, chorus, chorus):
+        for (ch, r), mel in zip(prog, part):
+            pumped_bar(s, r, mel)
+    # Key change up a tone for the last chorus.
+    for (ch, r), mel in zip(prog, chorus):
+        pumped_bar(s, shift(r, 2), [(shift(n, 2) if n != "-" else n, e) for n, e in mel])
+    s.seq("A3! A5:15~<E5")
+    return s
+
+
+# --- Kiez Punk: fast and loud ----------------------------------------------------------------------
+
+def spaeti_bis_sechs():
+    """180 BPM punk in E: palm-muted chugs, a shouted verse, a big chorus."""
+    s = Song("Spaeti bis Sechs", "Die Abrissbirnen", 83)
+
+    def chug(root, bars=1):
+        r, f = root, shift(root, 7)
+        for _ in range(bars):
+            s.seq(f"{r}. {r}. {f}. {r}. {r}. {r}. {f}. {r}. {r}. {r}. {f}. {r}. {f} {r} {f} {r}")
+
+    for r in ["E3", "E3", "C3", "D3"]:
+        chug(r)
+    verse = [
+        ("E3", [("B4", 1), ("B4", 1), ("B4", 1), ("A4", 1), ("G4", 2), ("E4", 2)]),
+        ("E3", [("B4", 1), ("B4", 1), ("D5", 1), ("B4", 1), ("A4", 4)]),
+        ("C3", [("G4", 1), ("G4", 1), ("G4", 1), ("A4", 1), ("B4", 2), ("G4", 2)]),
+        ("D3", [("A4", 2), ("F#4", 2), ("D4", 4)]),
+    ]
+    chorus = [
+        ("C3", [("E5", 2), ("E5", 2), ("D5", 2), ("C5", 2)]),
+        ("G3", [("D5", 2), ("D5", 2), ("B4", 4)]),
+        ("D3", [("A4", 2), ("B4", 2), ("C5", 2), ("D5", 2)]),
+        ("E3", [("E5", 6), ("-", 2)]),
+    ]
+    for part in (verse, verse, chorus, verse, chorus, chorus):
+        for r, mel in part:
+            pumped_bar(s, r, mel)
+    for r in ["E3", "C3", "D3", "E3"]:
+        chug(r)
+    s.seq("E3! E4. - E3! E5:12~")
+    return s
+
+
+def u8_nach_nirgendwo():
+    """Punk in A minor: a two-chord stomp that never quite gets anywhere."""
+    s = Song("U8 nach Nirgendwo", "Kabelbrand", 88)
+    hook = [
+        ("A3", [("C5", 1), ("C5", 1), ("C5", 1), ("B4", 1), ("A4", 2), ("C5", 2)]),
+        ("G3", [("B4", 1), ("B4", 1), ("B4", 1), ("A4", 1), ("G4", 4)]),
+        ("F3", [("A4", 2), ("C5", 2), ("F5", 2), ("E5", 2)]),
+        ("E3", [("E5", 4), ("B4", 2), ("G#4", 2)]),
+    ]
+    shout = [
+        ("A3", [("A5", 2), ("A5", 2), ("G5", 2), ("E5", 2)]),
+        ("A3", [("A5", 2), ("A5", 2), ("C6", 4)]),
+        ("F3", [("A5", 2), ("G5", 2), ("F5", 2), ("E5", 2)]),
+        ("E3", [("E5", 2), ("G#5", 2), ("B5", 4)]),
+    ]
+    for r in ["A3", "A3", "G3", "E3"]:
+        f = shift(r, 7)
+        s.seq(f"{r}. {r}. {f}. {r}. " * 4)
+    for part in (hook, hook, shout, hook, shout, shout):
+        for r, mel in part:
+            pumped_bar(s, r, mel)
+    s.seq("A3! A4. - A3! A5:12~")
+    return s
+
+
 # --- Stations -------------------------------------------------------------------------------
 
 def build():
@@ -459,6 +618,8 @@ def build():
         ("West Coast 92", "G-funk", [low_rider(), sonnenallee()]),
         ("Klassik 1800", "Classical", [ode_to_joy(), fur_elise()] + mountain_king()),
         ("Ostrock 89", "Rock", [trabant_turbo(), mauerspecht()]),
+        ("Schlager 1-2-3", "Schlager", [spreewaldgurke(), sommer_am_wannsee()]),
+        ("Kiez Punk", "Punk", [spaeti_bis_sechs(), u8_nach_nirgendwo()]),
     ]
     return theme, stations
 
