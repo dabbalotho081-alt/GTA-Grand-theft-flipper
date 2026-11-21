@@ -47,6 +47,11 @@ Terminal 1.
 | Back (tap) | Switch weapon | Change radio station (bikes: get off) |
 | Back (hold) | Pause menu | Pause menu |
 
+**Down works as OK** on every screen outside the game itself, in case your OK button is awkward
+to reach (or broken). On screens with nothing to scroll (title, briefings, mission passed or
+failed, Wasted, Busted) tap Down. In menus, shops, settings and the map, tap Down to move and
+**hold Down** to select. While playing, Down is still the D-pad.
+
 ## Modes
 
 **Story mode** is a 36-mission campaign in four chapters. In Chapter 1, Kai arrives at Hauptbahnhof

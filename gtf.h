@@ -339,6 +339,7 @@ typedef struct {
     uint32_t radio_banner; // tick until the station name stops showing
     uint32_t skip_since;
     uint32_t skip_hint_until; // a tap shows how to skip
+    bool down_used; // this Down press already acted as OK
     uint8_t tip;
     uint8_t keys_held;
     Direction last_key_dir;

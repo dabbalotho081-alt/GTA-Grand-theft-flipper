@@ -1735,17 +1735,77 @@ static void handle_play_input(GTFGame* game, InputEvent* input, int dir) {
     }
 }
 
-void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
-    int dir = key_to_dir(input->key);
+// Screens where Down moves a selection, scrolls or pans.
+static bool down_scrolls(GameState state) {
+    switch(state) {
+    case GameStateMenu:
+    case GameStateShop:
+    case GameStateRealty:
+    case GameStateDealer:
+    case GameStateHouse:
+    case GameStateJobs:
+    case GameStateStats:
+    case GameStateSettings:
+    case GameStateMap:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Down doubles as OK on every screen outside the game itself: a tap where there's nothing to
+// scroll, a hold where there is. Returns false if the event should be dropped.
+static bool down_as_ok(GTFGame* game, InputEvent* input, InputEvent* out) {
+    *out = *input;
+    if(input->key != InputKeyDown) return true;
+    if(input->type == InputTypeRelease) {
+        game->down_used = false;
+        return false;
+    }
+    if(game->down_used) return false; // the rest of a press that already acted
+    bool scrolls = down_scrolls(game->state);
+    if(input->type == InputTypePress) {
+        if(scrolls) return false; // wait: a tap moves, a hold selects
+        out->key = InputKeyOk;
+        game->down_used = true;
+        return true;
+    }
+    if(!scrolls) return false;
+    if(input->type == InputTypeShort) {
+        out->type = InputTypePress;
+        return true;
+    }
+    if(input->type == InputTypeLong) {
+        out->key = InputKeyOk;
+        out->type = InputTypePress;
+        game->down_used = true;
+        return true;
+    }
+    return false;
+}
+
+void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
+    int dir = key_to_dir(raw->key);
 
     if(game->state == GameStatePlaying) {
-        handle_play_input(game, input, dir);
+        if(raw->key == InputKeyDown && game->down_used) {
+            // Still holding the Down that picked a menu item: don't start walking.
+            if(raw->type == InputTypeRelease) game->down_used = false;
+            return;
+        }
+        handle_play_input(game, raw, dir);
         return;
     }
     if(game->state == GameStateLoading) {
-        gtf_loading_input(game, input);
+        gtf_loading_input(game, raw);
+        // Down that skipped the slideshow mustn't also press OK on the title.
+        if(raw->key == InputKeyDown) game->down_used = raw->type != InputTypeRelease;
         return;
     }
+    InputEvent mapped;
+    if(!down_as_ok(game, raw, &mapped)) return;
+    InputEvent* input = &mapped;
+    dir = key_to_dir(input->key);
     if(game->state == GameStateTitle && input->key == InputKeyOk &&
        (input->type == InputTypePress || input->type == InputTypeShort)) {
         // Short too: a tap that began on the loading screen still counts here.

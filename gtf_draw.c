@@ -716,7 +716,7 @@ static void draw_title(Canvas* canvas, GTFGame* game) {
     if((game->tick / 8) % 2) {
         canvas_set_font(canvas, FontSecondary);
         canvas_set_color(canvas, ColorWhite);
-        canvas_draw_str_aligned(canvas, 64, 62, AlignCenter, AlignBottom, "Press OK");
+        canvas_draw_str_aligned(canvas, 64, 62, AlignCenter, AlignBottom, "Press OK or Down");
         canvas_set_color(canvas, ColorBlack);
     }
 }
