@@ -346,6 +346,42 @@ static void draw_particles(Canvas* canvas, GTFGame* game, int cam_x, int cam_y, 
     }
 }
 
+// The station name, GTA-style, when you get in or change station.
+static void draw_radio(Canvas* canvas, GTFGame* game) {
+    const Player* p = &game->player;
+    if(game->tick >= game->radio_banner || !p->in_car || p->car_index < 0) return;
+    uint8_t radio = game->cars[p->car_index].radio;
+    const char* name = "Radio off";
+    const char* title = "";
+    if(radio >= 1 && radio <= gtf_radio_count()) {
+        const char* artist;
+        name = gtf_radio_name(radio - 1);
+        gtf_radio_now_playing(radio - 1, &artist, &title);
+    }
+    canvas_set_font(canvas, FontPrimary);
+    int w = canvas_string_width(canvas, name);
+    canvas_set_font(canvas, FontSecondary);
+    int tw = canvas_string_width(canvas, title);
+    if(tw > w) w = tw;
+    w += 10;
+    int h = title[0] ? 20 : 12;
+    int x = (SCREEN_W - w) / 2;
+    // Just under the top of the HUD, clear of the car in the middle; below the timer if one runs.
+    int32_t timer = game->mode == ModeStory ? game->story.timer : game->job.timer;
+    int y = timer > 0 ? 22 : 11;
+    canvas_set_color(canvas, ColorBlack);
+    canvas_draw_rbox(canvas, x, y, w, h, 3);
+    canvas_set_color(canvas, ColorWhite);
+    canvas_draw_rframe(canvas, x + 1, y + 1, w - 2, h - 2, 2);
+    canvas_set_font(canvas, FontPrimary);
+    canvas_draw_str_aligned(canvas, SCREEN_W / 2, y + 2, AlignCenter, AlignTop, name);
+    if(title[0]) {
+        canvas_set_font(canvas, FontSecondary);
+        canvas_draw_str_aligned(canvas, SCREEN_W / 2, y + 11, AlignCenter, AlignTop, title);
+    }
+    canvas_set_color(canvas, ColorBlack);
+}
+
 static void draw_hud(Canvas* canvas, GTFGame* game) {
     canvas_set_font(canvas, FontSecondary);
 
@@ -436,6 +472,7 @@ static void draw_hud(Canvas* canvas, GTFGame* game) {
         canvas_draw_str_aligned(canvas, 63, 19, AlignCenter, AlignBottom, t);
         canvas_set_color(canvas, ColorBlack);
     }
+    draw_radio(canvas, game);
 
     // Objective messages take over the bottom banner for a few seconds.
     const char* banner = game->message_timer > 0 ? game->message : game->area_name;
@@ -1346,11 +1383,12 @@ static void draw_stats(Canvas* canvas, GTFGame* game) {
 }
 
 static void draw_settings(Canvas* canvas, GTFGame* game) {
-    static const char* const NAMES[3] = {"Vibration", "Loading music", "Weather"};
-    const bool values[3] = {game->settings.vibration, game->settings.music, game->settings.weather};
+    static const char* const NAMES[4] = {"Vibration", "Loading music", "Car radio", "Weather"};
+    const bool values[4] = {
+        game->settings.vibration, game->settings.music, game->settings.radio, game->settings.weather};
     header(canvas, "Settings", NULL);
-    for(int i = 0; i < 3; i++) {
-        int y = 14 + i * 11;
+    for(int i = 0; i < 4; i++) {
+        int y = 12 + i * 11;
         bool sel = i == game->settings_sel;
         if(sel) canvas_draw_rbox(canvas, 1, y, 126, 11, 2);
         canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);

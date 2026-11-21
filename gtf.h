@@ -143,7 +143,11 @@ typedef struct {
     uint8_t fire; // ticks until a burning car explodes
     uint8_t bump; // ticks an AI car waits after being hit
     bool reserved; // a mission car: traffic leaves it alone
+    uint8_t radio; // 0 until first driven, then station + 1, or RADIO_OFF
 } Car;
+
+#define RADIO_OFF 0xFF
+#define RADIO_BANNER_TICKS 60
 
 typedef enum {
     ParticleFlash,
@@ -305,6 +309,7 @@ typedef struct {
     bool vibration;
     bool music;
     bool weather;
+    bool radio; // car radio
 } Settings;
 
 typedef struct {
@@ -331,6 +336,7 @@ typedef struct {
     uint32_t loading_start;
     uint32_t loading_ms;
     bool skip_held; // OK is down on the loading screen
+    uint32_t radio_banner; // tick until the station name stops showing
     uint32_t skip_since;
     uint8_t tip;
     uint8_t keys_held;

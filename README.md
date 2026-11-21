@@ -43,8 +43,8 @@ Terminal 1.
 | Button | On foot | In car |
 |--------|---------|--------|
 | D-pad (hold) | Walk | Accelerate / steer; hold the opposite direction to brake and reverse |
-| OK | Steal a nearby car, or shoot (hold for the SMG) | Get out |
-| Back (tap) | Switch weapon | Get out (boats: only next to land) |
+| OK | Steal a nearby car, or shoot (hold for the SMG) | Get out (boats: only next to land) |
+| Back (tap) | Switch weapon | Change radio station (bikes: get off) |
 | Back (hold) | Pause menu | Pause menu |
 
 ## Modes
@@ -261,7 +261,7 @@ but the helicopter can. Boats can't be bought or parked in a garage.
 
 The pause menu has a **Stats** page (play time, distance driven and walked, cars stolen, cars
 blown up, fares, deliveries, criminals caught, packages and more) and a **Settings** page to
-turn vibration, the loading music and weather on or off. The Flipper vibrates on crashes, hits
+turn vibration, the loading music, the car radio and weather on or off. The Flipper vibrates on crashes, hits
 and explosions.
 
 ### Pedestrians
@@ -294,8 +294,8 @@ place and its district. Each cut flashes white like a camera shutter.
 
 The theme, "Spree Nights", is a synthwave track in A minor at 128 BPM over Am - F - C - G: a
 galloping bass intro, arpeggios, a pumping lead hook with a drum hit on every beat, a breakdown
-and a riser, then the hook an octave higher. It is composed in `tools/gen_theme.py`, which writes
-the note table (`gtf_theme.h`) and the preview.
+and a riser, then the hook an octave higher. It is composed in `tools/gen_music.py`, which writes
+the note tables (`gtf_songs.h`) and the preview. It is also on the car radio.
 
 **Hold OK for 3 seconds to skip** (a bar fills up while you hold it). Back quits the app. Tips
 are now on the title screen. The music can be turned off in Settings, and doesn't play in silent
@@ -306,6 +306,32 @@ The photos are 1-bit dithered with `tools/gen_loading.py`, which writes `files/l
 moves and the logo). See the photo credits below.
 
 ![The loading screen](docs/loading.png)
+
+## Car radio
+
+Every car and boat has a radio, GTA-style. Each one comes tuned to a random station; **tap Back**
+while driving to flip through the stations and then off. The station name and the song playing
+show up as you get in or change station, and the car remembers its station. Bikes have no radio.
+
+The stations play "live": they keep going while you're on foot, so getting back in picks up
+wherever the broadcast has got to. The radio pauses for menus and shops, can be switched off
+under **Settings > Car radio**, and stays quiet in silent (stealth) mode.
+
+| Station | Style | Songs |
+|---------|-------|-------|
+| Spree FM | Synthwave | Neon Kanal - "Spree Nights" (the loading theme), Die Lichter - "Ringbahn" |
+| Kiez 130 | Berlin techno | Betonwerk - "Lagerhalle", Rauschen - "Nachtbus N8" |
+| West Coast 92 | G-funk | DJ Kurfuerst - "Low Rider Allee", Kiez Kartell - "Sonnenallee Sunset" |
+| Klassik 1800 | Classical | Beethoven - "Ode an die Freude" and "Fuer Elise", Grieg - "In the Hall of the Mountain King" (getting faster and faster) |
+| Ostrock 89 | Rock | Die Plattenbauer - "Trabant Turbo", Grenzgang - "Mauerspecht" |
+
+All the artists are made up and all the songs are original, except the Klassik station's
+public-domain pieces. Each station runs 1.5 to 2 minutes before it loops. The Flipper's speaker
+plays one note at a time, so the drums are quick pitch-dive "kicks" and clicks, and chords become
+arpeggios. Everything is written in `tools/gen_music.py`
+([15-second sample of each station](docs/radio_preview.wav)).
+
+![The car radio](docs/radio.png)
 
 ## Graphics
 
@@ -393,8 +419,8 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── gtf_jobs.c/.h          # Taxi, delivery and vigilante jobs
 ├── gtf_extras.c/.h        # Packages, weather, vibration, stats and settings
 ├── gtf_loading.c/.h       # Loading screen: photo slideshow, logo, hold-to-skip
-├── gtf_music.c/.h         # Plays the loading-screen theme on the speaker
-├── gtf_theme.h            # Generated theme note table
+├── gtf_music.c/.h         # Plays the loading theme and the car radio on the speaker
+├── gtf_songs.h            # Generated note tables: loading theme and radio stations
 ├── gtf_slides.h           # Generated slide list and logo
 ├── gtf_draw.c             # Rendering (map, sprites, HUD)
 ├── gtf_map.c/.h           # Streams map chunks from the SD card
@@ -405,7 +431,7 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── tools/gen_berlin_map.py
 ├── tools/gen_sprites.py
 ├── tools/gen_loading.py
-├── tools/gen_theme.py
+├── tools/gen_music.py
 └── images/gtf_10px.png    # App icon
 ```
 

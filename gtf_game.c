@@ -1166,6 +1166,9 @@ static void enter_car(GTFGame* game, int index) {
     p->y = car->y;
     car->occupied = true;
     gtf_show_message(game, gtf_car_models[car->type].name);
+    // Every car comes tuned to some station; bikes have no radio.
+    if(car->radio == 0) car->radio = (uint8_t)rand_range(1, gtf_radio_count());
+    if(kind_of(car) != GTF_KIND_BIKE && game->settings.radio) game->radio_banner = game->tick + RADIO_BANNER_TICKS;
     if(car->owned) return;
     game->stats.cars_stolen++;
     p->money += 50;
@@ -1464,6 +1467,8 @@ static void play_tick(GTFGame* game) {
     gtf_story_tick(game);
 }
 
+static void radio_tick(GTFGame* game);
+
 void gtf_game_tick(GTFGame* game) {
     game->tick++;
 
@@ -1471,6 +1476,7 @@ void gtf_game_tick(GTFGame* game) {
         gtf_loading_tick(game);
         return;
     }
+    radio_tick(game);
     if(game->state != GameStatePlaying) return;
 
     play_tick(game);
@@ -1635,11 +1641,12 @@ static int job_rows(GTFGame* game) {
 }
 
 // Settings: vibration, loading music, weather.
-#define SETTINGS_ROWS 3
+#define SETTINGS_ROWS 4
 #define STATS_ROWS 18
 
 static bool* setting(GTFGame* game, int row) {
-    bool* rows[SETTINGS_ROWS] = {&game->settings.vibration, &game->settings.music, &game->settings.weather};
+    bool* rows[SETTINGS_ROWS] = {
+        &game->settings.vibration, &game->settings.music, &game->settings.radio, &game->settings.weather};
     return rows[row];
 }
 
@@ -1657,6 +1664,34 @@ static int key_to_dir(InputKey key) {
     case InputKeyRight: return DirRight;
     default: return -1;
     }
+}
+
+// Back in a car or boat flips through the stations, then off.
+static void next_station(GTFGame* game) {
+    if(!game->settings.radio) {
+        gtf_show_message(game, "Radio is off in Settings");
+        return;
+    }
+    Car* car = &game->cars[game->player.car_index];
+    if(car->radio == RADIO_OFF) {
+        car->radio = 1;
+    } else if(car->radio >= gtf_radio_count()) {
+        car->radio = RADIO_OFF;
+    } else {
+        car->radio++;
+    }
+    game->radio_banner = game->tick + RADIO_BANNER_TICKS;
+}
+
+// The radio plays while you're at the wheel of a car or boat, and pauses for menus and shops.
+static void radio_tick(GTFGame* game) {
+    int want = -1;
+    const Player* p = &game->player;
+    if(game->state == GameStatePlaying && game->settings.radio && p->in_car && p->car_index >= 0) {
+        const Car* car = &game->cars[p->car_index];
+        if(kind_of(car) != GTF_KIND_BIKE && car->radio >= 1 && car->radio <= gtf_radio_count()) want = car->radio - 1;
+    }
+    gtf_radio_tune(want);
 }
 
 static void handle_play_input(GTFGame* game, InputEvent* input, int dir) {
@@ -1689,7 +1724,9 @@ static void handle_play_input(GTFGame* game, InputEvent* input, int dir) {
             game->ok_held = false;
             to_menu(game);
         } else if(input->type == InputTypeShort) {
-            if(p->in_car) {
+            if(p->in_car && kind_of(&game->cars[p->car_index]) != GTF_KIND_BIKE) {
+                next_station(game);
+            } else if(p->in_car) {
                 exit_car(game);
             } else {
                 cycle_weapon(game, true);

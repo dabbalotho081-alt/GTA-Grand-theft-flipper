@@ -5,7 +5,8 @@
 #include <storage/storage.h>
 
 #define SAVE_PATH APP_DATA_PATH("extras.sav")
-#define SAVE_MAGIC 0x45585431u
+#define SAVE_MAGIC 0x45585432u
+#define SAVE_MAGIC_V1 0x45585431u // before the car radio setting
 #define PICKUP_RADIUS 7
 #define BUZZ_GAP_TICKS 8
 
@@ -15,6 +16,19 @@ typedef struct {
     Settings settings;
     uint8_t packages[(GTF_PACKAGE_COUNT + 7) / 8];
 } ExtrasSave;
+
+typedef struct {
+    bool vibration;
+    bool music;
+    bool weather;
+} SettingsV1;
+
+typedef struct {
+    uint32_t magic;
+    Stats stats;
+    SettingsV1 settings;
+    uint8_t packages[(GTF_PACKAGE_COUNT + 7) / 8];
+} ExtrasSaveV1;
 
 static NotificationApp* notifications;
 
@@ -31,21 +45,33 @@ void gtf_extras_load(GTFGame* game) {
     game->settings.vibration = true;
     game->settings.music = true;
     game->settings.weather = true;
+    game->settings.radio = true;
 
-    ExtrasSave s;
-    bool ok = false;
+    union {
+        ExtrasSave v2;
+        ExtrasSaveV1 v1;
+    } s;
+    size_t got = 0;
     Storage* storage = furi_record_open(RECORD_STORAGE);
     File* file = storage_file_alloc(storage);
     if(storage_file_open(file, SAVE_PATH, FSAM_READ, FSOM_OPEN_EXISTING)) {
-        ok = storage_file_read(file, &s, sizeof(s)) == sizeof(s) && s.magic == SAVE_MAGIC;
+        got = storage_file_read(file, &s, sizeof(s));
     }
     storage_file_close(file);
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
-    if(!ok) return;
-    game->stats = s.stats;
-    game->settings = s.settings;
-    memcpy(game->packages, s.packages, sizeof(game->packages));
+    if(got == sizeof(s.v2) && s.v2.magic == SAVE_MAGIC) {
+        game->stats = s.v2.stats;
+        game->settings = s.v2.settings;
+        memcpy(game->packages, s.v2.packages, sizeof(game->packages));
+    } else if(got == sizeof(s.v1) && s.v1.magic == SAVE_MAGIC_V1) {
+        // An older save: keep everything and switch the radio on.
+        game->stats = s.v1.stats;
+        game->settings.vibration = s.v1.settings.vibration;
+        game->settings.music = s.v1.settings.music;
+        game->settings.weather = s.v1.settings.weather;
+        memcpy(game->packages, s.v1.packages, sizeof(game->packages));
+    }
 }
 
 void gtf_extras_save(GTFGame* game) {
