@@ -6,6 +6,7 @@ typedef enum {
     ItemWeapon,
     ItemArmor,
     ItemHeal,
+    ItemCarMod, // value: a CAR_MOD_* bit
 } ItemKind;
 
 typedef struct {

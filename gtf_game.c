@@ -697,6 +697,7 @@ void gtf_panic(GTFGame* game, float x, float y) {
 void gtf_damage_car(GTFGame* game, int index, int amount) {
     Car* car = &game->cars[index];
     if(!car->active || car->fire) return;
+    if(car->mods & CAR_MOD_ARMOR) amount = (amount + 1) / 2;
     int health = car->health - amount;
     car->health = (int8_t)(health < 0 ? 0 : health);
     if(car->health > 0) return;
@@ -1379,7 +1380,7 @@ static void update_player(GTFGame* game) {
         if(p->car_speed < 1.0f) p->car_speed = 1.0f;
     }
     if(p->car_speed < 0) p->car_speed = 0;
-    float top = gtf_car_models[car->type].top_speed * grip;
+    float top = gtf_car_models[car->type].top_speed * grip * ((car->mods & CAR_MOD_ENGINE) ? 1.2f : 1.0f);
     if(p->car_speed > top) p->car_speed = top;
 
     car->dir = p->dir;

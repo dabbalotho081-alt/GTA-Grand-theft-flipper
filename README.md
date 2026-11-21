@@ -278,6 +278,13 @@ but the helicopter can. Boats can't be bought or parked in a garage.
 - **Weather:** spells of rain come and go, and in December to February (by your Flipper's clock)
   it snows instead. Wet roads lower grip, so top speed and braking drop (snow more than rain).
 
+### Car tuning
+
+Drive into a **Lack & Go** with stars or damage and you get the usual respray. Drive in with a
+clean car and it's a tuning shop instead: an **engine tune** (+20% top speed, $2,500) and
+**armor plating** (the car takes half damage, $3,000). Upgrades stay on that car until it's
+wrecked.
+
 ### Rampages (Classic mode)
 
 Six skull markers sit around Berlin. Walk into one and it hands you a weapon and starts the

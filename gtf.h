@@ -152,7 +152,11 @@ typedef struct {
     uint8_t bump; // ticks an AI car waits after being hit
     bool reserved; // a mission car: traffic leaves it alone
     uint8_t radio; // 0 until first driven, then station + 1, or RADIO_OFF
+    uint8_t mods; // CAR_MOD_* bits from Lack & Go
 } Car;
+
+#define CAR_MOD_ENGINE 1 // +20% top speed
+#define CAR_MOD_ARMOR 2 // takes half damage
 
 #define RADIO_OFF 0xFF
 #define RAMPAGE_COUNT 6

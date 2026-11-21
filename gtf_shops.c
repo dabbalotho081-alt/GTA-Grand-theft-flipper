@@ -28,6 +28,12 @@ static const ShopItem FOOD_ITEMS[] = {
     {"Mate soda", 20, ItemHeal, 10},
 };
 
+// Lack & Go, when the car is already clean: tuning for the car you're in.
+static const ShopItem SPRAY_ITEMS[] = {
+    {"Engine tune +20%", 2500, ItemCarMod, CAR_MOD_ENGINE},
+    {"Armor plating", 3000, ItemCarMod, CAR_MOD_ARMOR},
+};
+
 static const ShopItem HOSPITAL_ITEMS[] = {
     {"Full treatment", 200, ItemHeal, 100},
 };
@@ -58,6 +64,9 @@ int gtf_shop_items(ShopType type, const ShopItem** items) {
     case ShopHospital:
         *items = HOSPITAL_ITEMS;
         return 1;
+    case ShopSpray:
+        *items = SPRAY_ITEMS;
+        return sizeof(SPRAY_ITEMS) / sizeof(SPRAY_ITEMS[0]);
     default:
         *items = NULL;
         return 0;
@@ -74,7 +83,13 @@ static void respray(GTFGame* game) {
     Player* p = &game->player;
     Car* car = &game->cars[p->car_index];
     if(p->wanted_level == 0 && car->health >= 100 && !car->fire) {
-        gtf_show_message(game, "No heat, no damage");
+        // Nothing to fix: the tuning shop instead.
+        game->shop_open = (int16_t)game->shop_inside;
+        game->shop_sel = 0;
+        game->shop_note = NULL;
+        game->keys_held = 0;
+        game->ok_held = false;
+        game->state = GameStateShop;
         return;
     }
     if(p->money < RESPRAY_PRICE) {
@@ -219,6 +234,16 @@ void gtf_shop_buy(GTFGame* game) {
         }
         p->armor = 100;
         break;
+    case ItemCarMod: {
+        if(!p->in_car) return;
+        Car* car = &game->cars[p->car_index];
+        if(car->mods & it->value) {
+            game->shop_note = "Already fitted";
+            return;
+        }
+        car->mods |= (uint8_t)it->value;
+        break;
+    }
     case ItemHeal:
         if(p->health >= 100) {
             game->shop_note = "You're not hungry";

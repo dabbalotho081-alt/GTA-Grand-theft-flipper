@@ -1320,7 +1320,12 @@ static void draw_shop(Canvas* canvas, GTFGame* game) {
         canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
         canvas_draw_str(canvas, 4, y + 7, items[i].name);
         char price[16];
-        gtf_format_money(price, sizeof(price), items[i].price);
+        bool fitted = items[i].kind == ItemCarMod && p->in_car && (game->cars[p->car_index].mods & items[i].value);
+        if(fitted) {
+            snprintf(price, sizeof(price), "fitted"); // in place of the price: no room for both
+        } else {
+            gtf_format_money(price, sizeof(price), items[i].price);
+        }
         canvas_draw_str_aligned(canvas, 124, y + 7, AlignRight, AlignBottom, price);
         if(items[i].kind == ItemWeapon && p->ammo[items[i].value] > 0) {
             char owned[12];
