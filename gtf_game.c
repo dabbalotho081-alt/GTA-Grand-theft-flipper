@@ -1872,7 +1872,9 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
         if(ok) to_menu(game);
         return;
     case GameStateMenu:
-        handle_menu(game, input->key);
+        // Repeats only move the cursor: still holding the Back that opened this menu must
+        // not count as pressing Back again (which quits).
+        if(press || input->key == InputKeyUp || input->key == InputKeyDown) handle_menu(game, input->key);
         return;
     case GameStateBriefing:
         if(ok && ++game->story.page >= briefing_pages(game)) gtf_story_start_mission(game);
