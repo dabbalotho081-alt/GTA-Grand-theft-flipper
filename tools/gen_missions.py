@@ -202,6 +202,53 @@ MISSIONS = [
         S("Goto", "Brandenburger Tor", text="Go to Brandenburger Tor"),
         S("Survive", text="Hold the gate!", time=45, wanted=5),
     ]),
+    # --- Chapter 5: The Big One ----------------------------------------------------------------
+    M("The Big One", start="Moabit", reward=1500, steps=[
+        S("Goto", "Hackescher Markt", text="Go to Hackescher Markt"),
+    ]),
+    M("Getaway Car", start="Hackescher Markt", reward=2000, steps=[
+        S("StealModel", "Kurfuerstendamm", text="Steal the Autobahn S", model="AUTOBAHN_S"),
+        S("Goto", "Moabit", text="Bring it to Moabit", time=150, car=True, health=80),
+    ]),
+    M("Shopping List", start="Moabit", reward=1500, cash=4000, steps=[
+        S("GetWeapon", text="Buy a gun", hint="Gun"),
+        S("GetArmor", text="Buy body armor", hint="Gun"),
+        S("Goto", "Spittelmarkt", text="Meet at Spittelmarkt"),
+    ]),
+    M("Inside Man", start="Spittelmarkt", reward=2500, weapon="SMG", ammo=80, armor=50, steps=[
+        S("Goto", "Ex-Flughafen Tegel", text="Go to old Tegel airport"),
+        S("Kill", "Ex-Flughafen Tegel", text="Take out the guards", value=3),
+    ]),
+    M("Dry Run", start="Potsdamer Platz", reward=2500, steps=[
+        S("StealCar", text="Grab a fast car", value=1),
+        S("Goto", "Suedkreuz", text="Run 1/3: Suedkreuz", time=70, car=True),
+        S("Goto", "Treptower Park", text="Run 2/3: Treptower Park", time=80, car=True),
+        S("Goto", "BER Airport", text="Run 3/3: BER", time=150, car=True),
+    ]),
+    M("Plan B", start="Schloss Koepenick", reward=2500, steps=[
+        S("StealModel", "Schloss Koepenick", text="Take the Partyfloss", model="PARTYFLOSS"),
+        S("Goto", "Gruenau", text="Test the route: Gruenau", time=120, vehicle="Boat"),
+        S("Goto", "Schmoeckwitz", text="On to Schmoeckwitz", time=120, vehicle="Boat"),
+    ]),
+    M("Distraction", start="Kottbusser Tor", reward=3000, weapon="Pistol", ammo=40, steps=[
+        S("Rob", text="Rob three tills", value=3, hint="Food"),
+        S("LoseCops", text="Now lose the cops", hint="Spray"),
+    ]),
+    M("Blackout", start="Ostbahnhof", reward=3000, weapon="Rocket", ammo=4, steps=[
+        S("DestroyCar", "Ostbahnhof", text="Wreck the security van", model="LIEFERBLITZ"),
+        S("LoseCops", text="Lose the cops", wanted=2),
+    ]),
+    M("Heist", start="Treptower Park", reward=8000, weapon="SMG", ammo=99, armor=100, steps=[
+        S("StealCar", text="Get a getaway car", value=1),
+        S("Goto", "BER Terminal 1", text="Drive to the cargo hall", car=True),
+        S("Survive", text="Hold out! Dario drills", time=45, wanted=5),
+        S("Goto", "Treptower Park", text="Get the cash to Treptow", time=300, wanted=4, car=True, health=30),
+    ]),
+    M("Last Train", start="Treptower Park", reward=10000, weapon="Rocket", ammo=8, armor=100, steps=[
+        S("DownHeli", text="Shoot down the chopper", wanted=4),
+        S("LoseCops", text="Lose the cops", wanted=2),
+        S("Goto", "Strandbad Wannsee", text="Retire to Wannsee"),
+    ]),
 ]
 
 

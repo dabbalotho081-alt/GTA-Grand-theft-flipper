@@ -1029,7 +1029,7 @@ static void draw_story_screen(Canvas* canvas, GTFGame* game) {
         canvas_set_font(canvas, FontSecondary);
         draw_lines(
             canvas, 3, 22,
-            "The sirens fade. Mira\nis gone for good, and\nSpree Motors rises\nfrom the ashes.",
+            "Kai, Dario and Ilse\nwatch the sun set over\nthe Wannsee. Berlin\nwill never forget.",
             9);
         canvas_draw_str_aligned(canvas, 126, 63, AlignRight, AlignBottom, "Thanks for playing GTF");
         break;

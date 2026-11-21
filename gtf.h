@@ -361,6 +361,10 @@ typedef struct {
     uint32_t skip_hint_until; // a tap shows how to skip
     bool down_used; // this Down press already acted as OK
     uint32_t down_grace; // ms tick: until then, a late Short or Long from that press is ignored
+    uint8_t menu_key; // key + 1 of the last press on a menu screen still held, or 0
+    uint8_t carry_key; // key + 1 whose leftovers are ignored after leaving a menu, or 0
+    uint32_t carry_grace;
+    bool in_menu; // the last input arrived on a menu screen
     Rampage rampage;
     uint16_t cheat_keys; // last eight arrows on the pause menu, two bits each
     uint8_t cheat_count; // arrows typed since the last cheat

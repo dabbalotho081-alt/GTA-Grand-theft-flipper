@@ -1944,10 +1944,40 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
     int dir = key_to_dir(raw->key);
 
     if(game->state == GameStatePlaying) {
-        // The rest of the Down that picked a menu item mustn't start you walking.
-        if(down_swallow(game, raw)) return;
+        if(game->in_menu) {
+            // Just back from a menu: the rest of the press that closed it (Back leaving a shop,
+            // say) mustn't also act in the game, like switching weapon.
+            game->in_menu = false;
+            game->carry_key = game->menu_key;
+            game->carry_grace = 0;
+            game->menu_key = 0;
+        }
+        bool drop = false;
+        if(game->carry_key && raw->key == game->carry_key - 1) {
+            if(raw->type == InputTypePress) {
+                game->carry_key = 0;
+            } else if(raw->type == InputTypeRelease) {
+                game->carry_grace = furi_get_tick() + 100;
+                drop = true;
+            } else if(!game->carry_grace || (int32_t)(game->carry_grace - furi_get_tick()) > 0) {
+                drop = true;
+            } else {
+                game->carry_key = 0;
+            }
+        }
+        // The rest of the Down that picked a menu item mustn't start you walking. (Both checks
+        // see every event, so each keeps track of releases.)
+        if(down_swallow(game, raw)) drop = true;
+        if(drop) return;
         handle_play_input(game, raw, dir);
         return;
+    }
+    // Remember which key is down on a menu screen, in case it closes the menu.
+    game->in_menu = true;
+    if(raw->type == InputTypePress) {
+        game->menu_key = (uint8_t)(raw->key + 1);
+    } else if(raw->type == InputTypeRelease && game->menu_key == raw->key + 1) {
+        game->menu_key = 0;
     }
     // Cheats are typed on the pause menu.
     if(game->state == GameStateMenu && game->has_game && dir >= 0 && raw->type == InputTypePress) {

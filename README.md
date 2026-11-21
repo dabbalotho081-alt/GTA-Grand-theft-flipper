@@ -57,12 +57,13 @@ failed, Wasted, Busted) tap Down. In menus, shops, settings and the map, tap Dow
 
 ## Modes
 
-**Story mode** is a 36-mission campaign in four chapters. In Chapter 1, Kai arrives at Hauptbahnhof
+**Story mode** is a 46-mission campaign in five chapters. In Chapter 1, Kai arrives at Hauptbahnhof
 broke, runs jobs for Frau Lindner's kiosk empire, takes on the rival Ostkreuz crew, and ends up
 fleeing the city from BER. In Chapter 2, Kai comes back a year later to settle things with Lindner.
 In Chapter 3, Kai and Dario start Spree Motors, a car export business, and steal to order.
 In Chapter 4, someone burns the garage down: the Ostkreuz crew is back under Mira Brandt, and Kai
-has to take them apart piece by piece.
+has to take them apart piece by piece. In Chapter 5, Ilse, who once planned the airport's
+security, recruits Kai and Dario for one last job: the BER cargo hall.
 
 | # | Mission | Goal |
 |---|---------|------|
@@ -105,6 +106,17 @@ has to take them apart piece by piece.
 | 34 | Iron Rain | Destroy the tank at Flughafen Tempelhof with 10 rockets, regroup at the Viktoriapark |
 | 35 | The Vault | Steal the cash van at Potsdamer Platz and get it to the Spandauer Zitadelle in 4 minutes with 4 stars |
 | 36 | Last Word | Hold the Brandenburger Tor for 45 seconds against a 5-star manhunt |
+| | **Chapter 5** | |
+| 37 | The Big One | Meet Ilse at Hackescher Markt |
+| 38 | Getaway Car | Steal the Autobahn S on the Ku'damm and get it to Moabit in 150 s at 80%+ |
+| 39 | Shopping List | Buy a gun and body armor at Waffen Kurt with Ilse's $4,000, then meet at Spittelmarkt |
+| 40 | Inside Man | Take out three guards at the old Tegel airport |
+| 41 | Dry Run | Timed route in a fast car: Suedkreuz, Treptower Park, BER |
+| 42 | Plan B | Take the Partyfloss boat down the Dahme to Gruenau and Schmoeckwitz |
+| 43 | Distraction | Rob three tills, then lose the cops |
+| 44 | Blackout | Blow up the security van at the Ostbahnhof |
+| 45 | Heist | Drive to BER, hold the cargo hall for 45 s at 5 stars, then get the cash to Treptower Park in 5 minutes |
+| 46 | Last Train | Shoot down the police chopper, lose the cops, and retire to the Wannsee beach |
 
 Each mission opens with a briefing. On its first page, Left and Right pick any mission you've
 already reached, to replay it (your progress never goes back). During play, an arrow points to the objective (a place, a
@@ -427,6 +439,8 @@ The same script holds the list of car models and generates `gtf_cars.c`.
 ![More jobs and Chapter 3](docs/chapter3.png)
 
 ![Chapter 4: Old Debts](docs/chapter4.png)
+
+![Chapter 5: The Big One](docs/chapter5.png)
 
 ## Memory
 
