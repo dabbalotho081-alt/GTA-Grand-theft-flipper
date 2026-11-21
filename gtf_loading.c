@@ -101,7 +101,7 @@ void gtf_loading_tick(GTFGame* game) {
 }
 
 void gtf_loading_input(GTFGame* game, InputEvent* input) {
-    if(input->key == InputKeyOk) {
+    if(input->key == InputKeyDown) {
         if(input->type == InputTypePress) {
             game->skip_held = true;
             game->skip_since = furi_get_tick();
@@ -201,16 +201,16 @@ static void draw_skip(Canvas* canvas, GTFGame* game) {
         canvas_set_color(canvas, ColorWhite);
         canvas_draw_rframe(canvas, 15, 19, 98, 26, 2);
         canvas_set_font(canvas, FontPrimary);
-        canvas_draw_str_aligned(canvas, 64, 21, AlignCenter, AlignTop, "Hold OK for");
+        canvas_draw_str_aligned(canvas, 64, 21, AlignCenter, AlignTop, "Hold DOWN for");
         canvas_draw_str_aligned(canvas, 64, 32, AlignCenter, AlignTop, "3 sec to skip");
         canvas_set_color(canvas, ColorBlack);
     } else {
         canvas_set_color(canvas, ColorWhite);
-        canvas_draw_rbox(canvas, 70, 0, 58, 11, 2);
+        canvas_draw_rbox(canvas, 62, 0, 66, 11, 2);
         canvas_set_color(canvas, ColorBlack);
-        canvas_draw_rframe(canvas, 70, 0, 58, 11, 2);
+        canvas_draw_rframe(canvas, 62, 0, 66, 11, 2);
         canvas_set_font(canvas, FontSecondary);
-        canvas_draw_str(canvas, 73, 8, "Hold OK: skip");
+        canvas_draw_str(canvas, 65, 8, "Hold Down: skip");
     }
 }
 
