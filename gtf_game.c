@@ -1520,12 +1520,13 @@ typedef enum {
     MenuJobs,
     MenuStats,
     MenuSettings,
+    MenuControls,
     MenuStory,
     MenuClassic,
     MenuQuit,
 } MenuItem;
 
-#define MENU_ITEM_COUNT 8
+#define MENU_ITEM_COUNT MENU_MAX_ITEMS
 
 static int menu_items(GTFGame* game, MenuItem* items) {
     int n = 0;
@@ -1538,6 +1539,7 @@ static int menu_items(GTFGame* game, MenuItem* items) {
     items[n++] = MenuClassic;
     items[n++] = MenuStats;
     items[n++] = MenuSettings;
+    items[n++] = MenuControls;
     items[n++] = MenuQuit;
     return n;
 }
@@ -1562,6 +1564,9 @@ int gtf_menu_options(GTFGame* game, const char** labels) {
             break;
         case MenuSettings:
             labels[i] = "Settings";
+            break;
+        case MenuControls:
+            labels[i] = "Controls";
             break;
         case MenuStory:
             if(game->story.saved > 0) {
@@ -1610,6 +1615,9 @@ static void handle_menu(GTFGame* game, InputKey key) {
         case MenuStats:
             game->stats_scroll = 0;
             game->state = GameStateStats;
+            break;
+        case MenuControls:
+            game->state = GameStateControls;
             break;
         case MenuSettings:
             game->settings_sel = 0;
@@ -1992,6 +2000,9 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
             gtf_extras_save(game);
             to_menu(game);
         }
+        return;
+    case GameStateControls:
+        if(ok || back) game->state = GameStateMenu;
         return;
     case GameStateMap:
         if(dir >= 0) {

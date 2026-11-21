@@ -48,7 +48,7 @@ Terminal 1.
 | Back (hold) | Pause menu | Pause menu |
 
 Tapping a direction takes a step; holding it keeps you going. The first time you start playing,
-a card shows these controls until you move.
+a card shows these controls until you move, and the menu has a **Controls** page any time.
 
 **Down works as OK** on every screen outside the game itself, in case your OK button is awkward
 to reach (or broken). On screens with nothing to scroll (title, briefings, mission passed or

@@ -385,10 +385,30 @@ static void draw_particles(Canvas* canvas, GTFGame* game, int cam_x, int cam_y, 
     }
 }
 
+static void header(Canvas* canvas, const char* title, const char* right);
+
+// The Controls page in the menu.
+static void draw_controls_page(Canvas* canvas) {
+    static const char* const ROWS[][2] = {
+        {"Arrows", "walk and drive"},
+        {"Tap arrow", "one step"},
+        {"OK", "steal car, shoot"},
+        {"Back", "weapon / radio"},
+        {"Hold Back", "pause menu"},
+        {"In menus", "Down works as OK"},
+    };
+    header(canvas, "Controls", NULL);
+    canvas_set_font(canvas, FontSecondary);
+    for(int i = 0; i < 6; i++) {
+        canvas_draw_str(canvas, 2, 20 + i * 8, ROWS[i][0]);
+        canvas_draw_str(canvas, 48, 20 + i * 8, ROWS[i][1]);
+    }
+}
+
 // How to play, shown for a few seconds the first time play starts, until you move.
 static void draw_controls(Canvas* canvas, GTFGame* game) {
     if(game->tick >= game->controls_until || game->player.in_car) return;
-    static const char* const LINES[] = {"Arrows: walk and drive", "OK: steal a car / shoot", "Back: switch weapon", "Hold Back: menu"};
+    static const char* const LINES[] = {"Arrows: walk, drive", "OK: steal car, shoot", "Back: switch weapon", "Hold Back: menu"};
     canvas_set_color(canvas, ColorBlack);
     canvas_draw_rbox(canvas, 7, 11, 114, 40, 3);
     canvas_set_color(canvas, ColorWhite);
@@ -792,7 +812,7 @@ static void draw_menu(Canvas* canvas, GTFGame* game) {
     canvas_draw_str_aligned(canvas, 64, 1, AlignCenter, AlignTop, "GRAND THEFT FLIPPER");
     canvas_set_font(canvas, FontSecondary);
 
-    const char* labels[8];
+    const char* labels[MENU_MAX_ITEMS];
     int n = gtf_menu_options(game, labels);
     int first = game->menu_scroll;
     if(first > 0) draw_arrow(canvas, 116, 11, DirUp, 2);
@@ -1523,6 +1543,9 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         return;
     case GameStateStats:
         draw_stats(canvas, game);
+        return;
+    case GameStateControls:
+        draw_controls_page(canvas);
         return;
     case GameStateSettings:
         draw_settings(canvas, game);

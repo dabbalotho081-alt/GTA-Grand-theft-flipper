@@ -69,7 +69,10 @@ typedef enum {
     GameStateJobs,
     GameStateStats,
     GameStateSettings,
+    GameStateControls,
 } GameState;
+
+#define MENU_MAX_ITEMS 9
 
 typedef enum {
     WeaponNone,
