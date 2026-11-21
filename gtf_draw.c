@@ -10,6 +10,7 @@
 #include "gtf_loading.h"
 #include "gtf_rampage.h"
 #include "gtf_awards.h"
+#include "gtf_ubahn.h"
 
 _Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
 
@@ -443,6 +444,28 @@ static void draw_awards(Canvas* canvas, GTFGame* game) {
     }
     if(game->awards_scroll > 0) draw_arrow(canvas, 124, 14, DirUp, 2);
     if(game->awards_scroll + 5 < AWARD_COUNT) draw_arrow(canvas, 124, 60, DirDown, 2);
+}
+
+// The U-Bahn: pick a station to ride to.
+static void draw_ubahn(Canvas* canvas, GTFGame* game) {
+    char fare[12];
+    snprintf(fare, sizeof(fare), "$%d", UBAHN_FARE);
+    header(canvas, gtf_ubahn_name(game->ubahn_from), fare);
+    canvas_set_font(canvas, FontSecondary);
+    int rows = UBAHN_COUNT - 1, first = game->ubahn_sel > 3 ? game->ubahn_sel - 3 : 0;
+    if(first > rows - 4) first = rows - 4;
+    for(int r = 0; r < 4 && first + r < rows; r++) {
+        int row = first + r, y = 12 + r * 10;
+        bool sel = row == game->ubahn_sel;
+        if(sel) canvas_draw_rbox(canvas, 1, y, 120, 10, 2);
+        canvas_set_color(canvas, sel ? ColorWhite : ColorBlack);
+        canvas_draw_str(canvas, 5, y + 8, gtf_ubahn_name(gtf_ubahn_destination(game, row)));
+        canvas_set_color(canvas, ColorBlack);
+    }
+    if(first > 0) draw_arrow(canvas, 124, 14, DirUp, 2);
+    if(first + 4 < rows) draw_arrow(canvas, 124, 50, DirDown, 2);
+    canvas_draw_line(canvas, 0, 54, SCREEN_W - 1, 54);
+    canvas_draw_str_aligned(canvas, 64, 63, AlignCenter, AlignBottom, game->ubahn_note ? game->ubahn_note : "OK: ride   Back: leave");
 }
 
 // The Controls page in the menu.
@@ -1666,6 +1689,9 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
     case GameStateAwards:
         draw_awards(canvas, game);
         return;
+    case GameStateUBahn:
+        draw_ubahn(canvas, game);
+        return;
     case GameStateSettings:
         draw_settings(canvas, game);
         return;
@@ -1728,8 +1754,26 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         draw_sprite(canvas, &spr_gun, sx, sy - 1);
     }
 
+    for(int level = 1; level <= 3; level++) draw_building_level(canvas, cam_x, cam_y, level);
+
+    // Signs go over the buildings so a leaning roof never hides them.
     draw_shop_markers(canvas, game, cam_x, cam_y);
     draw_house_markers(canvas, game, cam_x, cam_y);
+
+    // U-Bahn signs: a white U on black.
+    for(int i = 0; i < UBAHN_COUNT; i++) {
+        float ux, uy;
+        if(!gtf_ubahn_marker(game, i, &ux, &uy)) continue;
+        int sx = (int)ux - cam_x, sy = (int)uy - cam_y;
+        if(!on_screen(sx, sy, 8)) continue;
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_box(canvas, sx - 4, sy - 4, 9, 9);
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_line(canvas, sx - 2, sy - 2, sx - 2, sy + 2);
+        canvas_draw_line(canvas, sx + 2, sy - 2, sx + 2, sy + 2);
+        canvas_draw_line(canvas, sx - 1, sy + 2, sx + 1, sy + 2);
+        canvas_set_color(canvas, ColorBlack);
+    }
 
     // Rampage skulls.
     static const uint8_t SKULL[] = {0x3e, 0x7f, 0x49, 0x49, 0x7f, 0x36, 0x2a};
@@ -1752,7 +1796,6 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
     }
 
     draw_trees(canvas, cam_x, cam_y);
-    for(int level = 1; level <= 3; level++) draw_building_level(canvas, cam_x, cam_y, level);
 
     for(int i = 0; i < MAX_NPCS; i++) {
         NPC* npc = &game->npcs[i];

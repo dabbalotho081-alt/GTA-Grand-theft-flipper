@@ -9,6 +9,7 @@
 #include "gtf_loading.h"
 #include "gtf_rampage.h"
 #include "gtf_awards.h"
+#include "gtf_ubahn.h"
 
 static uint32_t rand_seed = 42;
 
@@ -362,6 +363,7 @@ void gtf_game_init(GTFGame* game) {
     game->running = true;
     game->state = GameStateLoading;
     game->rampage.active = -1;
+    game->ubahn_inside = -1;
     game->tip = (uint8_t)(furi_get_tick() % 251);
     game->weather_timer = 60 * TICKS_PER_SECOND;
 }
@@ -425,6 +427,7 @@ void gtf_reset_world(GTFGame* game, float x, float y) {
     game->camera_x = (int)game->cam_fx;
     game->camera_y = (int)game->cam_fy;
     game->has_game = true;
+    gtf_ubahn_settle(game);
 }
 
 static void new_classic_game(GTFGame* game) {
@@ -1478,6 +1481,7 @@ static void play_tick(GTFGame* game) {
     gtf_job_tick(game);
     gtf_rampage_tick(game);
     gtf_awards_tick(game);
+    gtf_ubahn_tick(game);
     gtf_extras_tick(game);
     update_particles(game);
     update_area_name(game);
@@ -1879,6 +1883,7 @@ static bool down_scrolls(GameState state) {
     case GameStateJobs:
     case GameStateStats:
     case GameStateAwards:
+    case GameStateUBahn:
     case GameStateSettings:
     case GameStateMap:
         return true;
@@ -2120,6 +2125,16 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
         return;
     case GameStateControls:
         if(ok || back) game->state = GameStateMenu;
+        return;
+    case GameStateUBahn:
+        if(input->key == InputKeyUp && game->ubahn_sel > 0) game->ubahn_sel--;
+        if(input->key == InputKeyDown && game->ubahn_sel + 1 < UBAHN_COUNT - 1) game->ubahn_sel++;
+        if(input->key == InputKeyUp || input->key == InputKeyDown) game->ubahn_note = NULL;
+        if(ok) gtf_ubahn_ride(game);
+        if(back) {
+            game->keys_held = 0;
+            game->state = GameStatePlaying;
+        }
         return;
     case GameStateAwards:
         if(input->key == InputKeyUp && game->awards_scroll > 0) game->awards_scroll--;

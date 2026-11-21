@@ -71,6 +71,7 @@ typedef enum {
     GameStateSettings,
     GameStateControls,
     GameStateAwards,
+    GameStateUBahn,
 } GameState;
 
 #define MENU_MAX_ITEMS 10
@@ -155,6 +156,7 @@ typedef struct {
 
 #define RADIO_OFF 0xFF
 #define RAMPAGE_COUNT 6
+#define UBAHN_STATIONS 10
 
 typedef struct {
     int8_t active; // the rampage running, or -1
@@ -365,6 +367,10 @@ typedef struct {
     uint32_t awards_seen; // awards already announced
     bool awards_known;
     uint8_t awards_scroll;
+    int16_t ubahn_x[UBAHN_STATIONS], ubahn_y[UBAHN_STATIONS]; // station entrances, found once you're near
+    int8_t ubahn_inside; // station you're standing at, or -1
+    uint8_t ubahn_from, ubahn_sel;
+    const char* ubahn_note;
     const char* cheat_note; // what the last cheat did
     uint32_t cheat_note_until;
     uint8_t pad_held; // direction buttons physically down

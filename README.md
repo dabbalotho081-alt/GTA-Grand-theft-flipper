@@ -281,6 +281,13 @@ fail, the skull comes back after ten seconds.
 | Gesundbrunnen | Shotgun | 10 in 75 s | $3,000 |
 | Kurfuerstendamm | Rockets | 15 in 90 s | $5,000 |
 
+### U-Bahn (Classic mode)
+
+Ten stations have a **U** sign by the entrance: Hauptbahnhof, Alexanderplatz, Friedrichstrasse,
+Potsdamer Platz, Zoologischer Garten, Kottbusser Tor, Hermannplatz, Warschauer Strasse,
+Olympiastadion and Spandauer Zitadelle. Walk into one, pick a station and ride there for $20.
+The U-Bahn won't take you with cops on your tail, on an odd job or during a rampage.
+
 ### Awards
 
 Twenty awards for milestones, from your first stolen car to $1,000,000 in your pocket: car
