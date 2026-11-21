@@ -18,7 +18,7 @@ typedef enum {
 } StepType;
 
 typedef struct {
-    StepType type;
+    uint8_t type; // StepType
     const char* place;
     const char* text;
     uint16_t time_limit;
@@ -36,12 +36,11 @@ typedef struct {
 typedef struct {
     const char* title;
     const char* start;
-    const char* pages[MISSION_PAGES];
     MissionStep steps[MISSION_STEPS];
     uint8_t step_count;
     uint16_t reward;
     uint16_t cash; // money in your pocket at the start
-    WeaponType weapon; // weapon handed over at the start
+    uint8_t weapon; // WeaponType handed over at the start
     uint8_t ammo;
     uint8_t armor;
 } Mission;
@@ -58,3 +57,7 @@ void gtf_story_next(GTFGame* game);
 void gtf_story_target_killed(GTFGame* game);
 void gtf_story_vehicle_destroyed(GTFGame* game, bool tank);
 bool gtf_story_target(GTFGame* game, float* x, float* y);
+
+// Briefings are in files/briefings.txt and read from the SD card when needed.
+int gtf_story_page_count(GTFGame* game);
+const char* gtf_story_page(GTFGame* game, int page);

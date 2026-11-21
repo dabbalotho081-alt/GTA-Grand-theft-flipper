@@ -18,13 +18,96 @@ static const char* const TOO_DAMAGED = "Too damaged! Fix it up";
 #define GOTO(p, t) {.type = StepGoto, .place = p, .text = t}
 #define DRIVE(p, t) {.type = StepGoto, .place = p, .text = t, .need_car = true}
 
+#define BRIEFINGS_PATH APP_ASSETS_PATH("briefings.txt")
+#define BRIEFING_MAX 256
+
+// The briefing on screen: one mission's pages, read out of files/briefings.txt.
+static char briefing[BRIEFING_MAX];
+static const char* briefing_pages[MISSION_PAGES];
+static uint8_t briefing_count;
+static int8_t briefing_mission = -1;
+
+// Copies the block after "@<mission + 1>" up to the next "@" line, then splits it on "~" lines.
+static void load_briefing(int mission) {
+    briefing_mission = (int8_t)mission;
+    briefing_count = 0;
+    size_t len = 0;
+    bool capturing = false, line_start = true, done = false, in_header = false;
+    int header = -1; // parsing the number after an "@"
+    char chunk[64];
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    File* file = storage_file_alloc(storage);
+    if(storage_file_open(file, BRIEFINGS_PATH, FSAM_READ, FSOM_OPEN_EXISTING)) {
+        size_t got;
+        while(!done && (got = storage_file_read(file, chunk, sizeof(chunk))) > 0) {
+            for(size_t k = 0; k < got && !done; k++) {
+                char c = chunk[k];
+                if(header >= 0) {
+                    if(c >= '0' && c <= '9') {
+                        header = header * 10 + (c - '0');
+                        continue;
+                    }
+                    if(header == mission + 1) capturing = true;
+                    header = -1;
+                    in_header = true;
+                }
+                if(in_header) {
+                    // Skip the title after the number, to the end of the line.
+                    if(c == '\n') {
+                        in_header = false;
+                        line_start = true;
+                    }
+                    continue;
+                }
+                if(line_start && c == '@') {
+                    if(capturing) done = true;
+                    header = 0;
+                    line_start = false;
+                    continue;
+                }
+                if(!capturing) {
+                    line_start = c == '\n';
+                    continue;
+                }
+                if(len + 1 < BRIEFING_MAX) briefing[len++] = c;
+                line_start = c == '\n';
+            }
+        }
+    }
+    storage_file_close(file);
+    storage_file_free(file);
+    furi_record_close(RECORD_STORAGE);
+    while(len > 0 && briefing[len - 1] == '\n') len--;
+    briefing[len] = 0;
+    if(len == 0) return;
+
+    // Split into pages at lines holding just "~".
+    briefing_pages[briefing_count++] = briefing;
+    for(char* p = briefing; *p; p++) {
+        if(p[0] == '\n' && p[1] == '~' && (p[2] == '\n' || p[2] == 0)) {
+            p[0] = 0;
+            if(briefing_count < MISSION_PAGES && p[2]) briefing_pages[briefing_count++] = p + 3;
+            if(!p[2]) break;
+            p += 2;
+        }
+    }
+}
+
+int gtf_story_page_count(GTFGame* game) {
+    if(briefing_mission != game->story.mission) load_briefing(game->story.mission);
+    return briefing_count;
+}
+
+const char* gtf_story_page(GTFGame* game, int page) {
+    if(page >= gtf_story_page_count(game)) return "(Briefing missing\non the SD card)";
+    return briefing_pages[page];
+}
+
 const Mission gtf_missions[] = {
     // Chapter 1: arrival.
     {
         .title = "Welcome to Berlin",
         .start = "Hauptbahnhof",
-        .pages = {"Kai steps off the train\nat Hauptbahnhof with\nempty pockets and one\nphone number.",
-                  "Cousin Dario: \"Meet me\nat the Spaeti on\nRosenthaler Platz. I\nhave work for you.\""},
         .steps = {GOTO("Rosenthaler Platz", "Go to Rosenthaler Platz")},
         .step_count = 1,
         .reward = 50,
@@ -32,8 +115,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Wheels",
         .start = "Rosenthaler Platz",
-        .pages = {"Dario: \"Frau Lindner\nruns every Spaeti from\nhere to the Spree. She\nneeds a car. Any car.\"",
-                  "\"Bring it to her garage\nat Kottbusser Tor. Try\nnot to scratch it.\""},
         .steps = {{.type = StepStealCar, .text = "Steal a car"},
                   DRIVE("Kottbusser Tor", "Drive to Kottbusser Tor")},
         .step_count = 2,
@@ -42,8 +123,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Hot Delivery",
         .start = "Kottbusser Tor",
-        .pages = {"Frau Lindner: \"Dario\nsays you are quick.\nLet us find out.\"",
-                  "\"Grab a package at\nAlexanderplatz and take\nit to the East Side\nGallery. Two minutes.\""},
         .steps = {GOTO("Alexanderplatz", "Get the package"),
                   {.type = StepGoto, .place = "East Side Gallery", .text = "Deliver it!", .time_limit = 120}},
         .step_count = 2,
@@ -52,8 +131,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Clean Getaway",
         .start = "East Side Gallery",
-        .pages = {"The buyer was an\nundercover cop. Sirens\nare coming from every\ndirection.",
-                  "Shake them off, then\nlie low at Tempelhofer\nFeld until it is quiet."},
         .steps = {{.type = StepLoseCops, .text = "Lose the cops", .set_wanted = 2},
                   GOTO("Tempelhofer Feld", "Hide at Tempelhofer Feld")},
         .step_count = 2,
@@ -62,8 +139,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Turf War",
         .start = "Tempelhofer Feld",
-        .pages = {"The Ostkreuz crew sent\na dealer to sell on\nLindner's corner at\nHermannplatz.",
-                  "Lindner: \"Pick up a gun\nat Checkpoint Charlie.\nThen make sure he never\ncomes back.\""},
         .steps = {{.type = StepGetWeapon, .place = "Checkpoint Charlie", .text = "Get a gun"},
                   {.type = StepKill, .place = "Hermannplatz", .text = "Take out the dealer", .value = 1}},
         .step_count = 2,
@@ -72,8 +147,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Ku'damm Run",
         .start = "Hermannplatz",
-        .pages = {"The Ostkreuz crew wants\nrevenge. Lindner has a\ndriver waiting for you\nout west.",
-                  "\"He leaves the Ku'damm\nin 100 seconds. With or\nwithout you.\""},
         .steps = {{.type = StepStealCar, .text = "Steal a car"},
                   {.type = StepGoto, .place = "Kurfuerstendamm", .text = "Race to the Ku'damm!", .time_limit = 100, .need_car = true}},
         .step_count = 2,
@@ -82,8 +155,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Heat",
         .start = "Kurfuerstendamm",
-        .pages = {"The driver hands you a\nbriefcase: the Ostkreuz\ncrew's books. Every cop\nin town wants it.",
-                  "\"Bring it to the old\nstadium. And keep an\neye on the sky.\""},
         .steps = {{.type = StepGoto, .place = "Olympiastadion", .text = "Reach the Olympiastadion", .set_wanted = 4}},
         .step_count = 1,
         .reward = 350,
@@ -91,9 +162,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Last Flight",
         .start = "Treptower Park",
-        .pages = {"Days later. Lindner\nsold you out to keep\nthe books for herself.",
-                  "Now the army is rolling\nin. One way out: a\nplane from BER.",
-                  "Don't stop. Don't look\nback."},
         .steps = {{.type = StepGoto, .place = "BER Terminal 1", .text = "Escape to BER Terminal 1", .set_wanted = 5}},
         .step_count = 1,
         .reward = 1000,
@@ -103,9 +171,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Homecoming",
         .start = "BER Terminal 1",
-        .pages = {"CHAPTER 2\n\nOne year later.",
-                  "Kai lands at BER with a\nnew passport and an old\ngrudge. Lindner owns\nhalf of Berlin now.",
-                  "A message from Dario:\n\"Treptower Park. Come\nalone. Come fast.\""},
         .steps = {{.type = StepStealCar, .text = "Find some wheels"},
                   DRIVE("Treptower Park", "Go to Treptower Park")},
         .step_count = 2,
@@ -114,8 +179,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Gear Up",
         .start = "Treptower Park",
-        .pages = {"Dario: \"Lindner's crew\ncarries heat these days.\nYou need armor before\nanything else.\"",
-                  "\"Here's a pistol and a\nlittle cash. Waffen Kurt\nwill sort you out. Then\ngo to Hermannplatz.\""},
         .steps = {{.type = StepGetArmor, .text = "Buy armor at Waffen Kurt", .hint = ShopGun + 1},
                   GOTO("Hermannplatz", "Go to Hermannplatz")},
         .step_count = 2,
@@ -127,8 +190,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Fast Company",
         .start = "Hermannplatz",
-        .pages = {"Lindner's courier moves\ncash in fancy cars. To\nkeep up, you need\nsomething better.",
-                  "Steal an Uncommon car\nor better, then reach\nPotsdamer Platz before\nhe makes the drop."},
         .steps = {{.type = StepStealCar, .text = "Steal an Uncommon car+", .value = 1},
                   {.type = StepGoto, .place = "Potsdamer Platz", .text = "Race to Potsdamer Platz", .time_limit = 150, .need_car = true, .value = 1}},
         .step_count = 2,
@@ -137,8 +198,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Sky Watch",
         .start = "Potsdamer Platz",
-        .pages = {"The courier called it\nin. A police chopper is\nalready overhead.",
-                  "Dario tosses you a\nrocket launcher. \"Bring\nit down, then vanish.\""},
         .steps = {{.type = StepDownHeli, .text = "Shoot down the chopper", .set_wanted = 4},
                   {.type = StepLoseCops, .text = "Lose the cops", .hint = ShopSpray + 1}},
         .step_count = 2,
@@ -149,8 +208,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Lieutenants",
         .start = "Hackescher Markt",
-        .pages = {"Lindner rules through\nthree lieutenants. They\nmeet every Friday at\nAlexanderplatz.",
-                  "Dario: \"Here's an SMG.\nAll three, Kai. Don't\nlet a single one get\naway.\""},
         .steps = {{.type = StepKill, .place = "Alexanderplatz", .text = "Take out 3 lieutenants", .value = 3}},
         .step_count = 1,
         .reward = 700,
@@ -160,8 +217,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Paint Job",
         .start = "Alexanderplatz",
-        .pages = {"Every cop in Mitte saw\nthat. Three stars and\nclimbing.",
-                  "Drive through a Lack &\nGo for fresh paint, then\nmeet Dario at the\nOberbaumbruecke."},
         .steps = {{.type = StepStealCar, .text = "Grab a car"},
                   {.type = StepLoseCops, .text = "Respray at Lack & Go", .set_wanted = 3, .hint = ShopSpray + 1},
                   GOTO("Oberbaumbruecke", "Go to Oberbaumbruecke")},
@@ -172,8 +227,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Checkpoint Run",
         .start = "Oberbaumbruecke",
-        .pages = {"Lindner's banker only\ntrusts the fastest\ndriver in town.",
-                  "Prove it: Checkpoint\nCharlie, Gendarmenmarkt,\nBrandenburger Tor. The\nclock is running."},
         .steps = {{.type = StepStealCar, .text = "Pick your ride"},
                   {.type = StepGoto, .place = "Checkpoint Charlie", .text = "Checkpoint 1/3", .time_limit = 75, .need_car = true},
                   {.type = StepGoto, .place = "Gendarmenmarkt", .text = "Checkpoint 2/3", .time_limit = 40, .need_car = true},
@@ -184,8 +237,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Tank Trap",
         .start = "Olympiastadion",
-        .pages = {"Lindner bribed an army\nofficer. A tank guards\nthe road to her villa.",
-                  "Dario: \"Ten rockets.\nThat thing goes down,\nthen we head for the\nTeufelsberg.\""},
         .steps = {{.type = StepDestroyTank, .text = "Destroy the tank", .set_wanted = 5},
                   GOTO("Teufelsberg", "Go to the Teufelsberg")},
         .step_count = 2,
@@ -196,8 +247,6 @@ const Mission gtf_missions[] = {
     {
         .title = "The Books",
         .start = "Teufelsberg",
-        .pages = {"From the old listening\nstation you spot her:\nLindner, walking in the\nBotanischer Garten.",
-                  "She still carries the\nOstkreuz books. This\nends today."},
         .steps = {GOTO("Botanischer Garten", "Go to Botanischer Garten"),
                   {.type = StepKill, .place = "Botanischer Garten", .text = "Stop Frau Lindner", .value = 1}},
         .step_count = 2,
@@ -208,8 +257,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Kings of Berlin",
         .start = "Botanischer Garten",
-        .pages = {"Lindner is gone and the\nbooks are yours. The\nwhole city knows the\nname Kai.",
-                  "Dario: \"One last ride.\nMeet me at the\nFernsehturm. Arrive in\nstyle: a Rare car.\""},
         .steps = {{.type = StepStealCar, .text = "Steal a Rare car+", .value = 2},
                   {.type = StepGoto, .place = "Fernsehturm", .text = "Drive to the Fernsehturm", .set_wanted = 3, .need_car = true, .value = 2}},
         .step_count = 2,
@@ -220,9 +267,6 @@ const Mission gtf_missions[] = {
     {
         .title = "New Business",
         .start = "Fernsehturm",
-        .pages = {"CHAPTER 3\n\nSpree Motors.",
-                  "Kai and Dario open an\nexport garage in Moabit.\nBuyers abroad pay well\nfor good cars.",
-                  "First order: anything\nRare or better. Keep it\nin one piece."},
         .steps = {{.type = StepStealCar, .text = "Steal a Rare car+", .value = 2},
                   {.type = StepGoto, .place = "Moabit", .text = "Deliver it to Moabit", .need_car = true, .value = 2, .min_health = 60}},
         .step_count = 2,
@@ -231,8 +275,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Night Falcon",
         .start = "Moabit",
-        .pages = {"A collector wants a\nNachtfalke. One is\nparked outside the\nKaDeWe right now.",
-                  "Bring it to the\nHauptbahnhof in two\nminutes. Keep the paint\nnice: 80% or better."},
         .steps = {{.type = StepStealModel, .place = "KaDeWe", .text = "Steal the Nachtfalke", .value = GTF_MODEL_NACHTFALKE},
                   {.type = StepGoto, .place = "Hauptbahnhof", .text = "Deliver it, 80%+ shape", .time_limit = 120, .set_wanted = 2, .need_car = true, .value = 3, .min_health = 80}},
         .step_count = 2,
@@ -241,8 +283,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Water Route",
         .start = "Strandbad Wannsee",
-        .pages = {"The next buyer only\ntrusts the water. A\nHavel Jet is moored\nby the beach.",
-                  "Meet his yacht off the\nPfaueninsel. The river\npolice have a chopper\nup today."},
         .steps = {{.type = StepStealModel, .place = "Strandbad Wannsee", .text = "Take the Havel Jet", .value = GTF_MODEL_HAVEL_JET},
                   {.type = StepGoto, .place = "Pfaueninsel", .text = "Meet off the Pfaueninsel", .set_wanted = 4, .vehicle = GTF_KIND_BOAT + 1},
                   {.type = StepLoseCops, .text = "Lose the cops", .set_wanted = 2}},
@@ -252,8 +292,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Shortcut",
         .start = "Brandenburger Tor",
-        .pages = {"Dario bets you can't\nbeat his time across\nthe Tiergarten.",
-                  "A Kiezrad 125 is parked\nat the gate. Bikes ride\nthrough the park. Go!"},
         .steps = {{.type = StepStealModel, .place = "Brandenburger Tor", .text = "Grab the Kiezrad 125", .value = GTF_MODEL_KIEZRAD_125},
                   {.type = StepGoto, .place = "Siegessaeule", .text = "Race to the Siegessaeule", .time_limit = 35, .vehicle = GTF_KIND_BIKE + 1},
                   {.type = StepGoto, .place = "Zoologischer Garten", .text = "On to the Zoo!", .time_limit = 30, .vehicle = GTF_KIND_BIKE + 1}},
@@ -263,8 +301,6 @@ const Mission gtf_missions[] = {
     {
         .title = "The Collector",
         .start = "Zoologischer Garten",
-        .pages = {"The collector paid for\nthe Nachtfalke in fake\nnotes. He hides at\nSchloss Charlottenburg.",
-                  "Dario: \"Him and his\ntwo bodyguards. Take\nthis SMG.\""},
         .steps = {{.type = StepKill, .place = "Schloss Charlottenburg", .text = "Take out all three", .value = 3}},
         .step_count = 1,
         .reward = 1500,
@@ -274,8 +310,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Export Empire",
         .start = "Schloss Charlottenburg",
-        .pages = {"The big one: a buyer\nwants a Hyperion. One\nis parked at Potsdamer\nPlatz.",
-                  "Get it to the cargo\nplanes at BER, at least\nhalf intact. All of\nBerlin will chase you."},
         .steps = {{.type = StepStealModel, .place = "Potsdamer Platz", .text = "Steal the Hyperion", .value = GTF_MODEL_HYPERION},
                   {.type = StepGoto, .place = "BER Terminal 1", .text = "Deliver it to BER", .set_wanted = 5, .need_car = true, .value = 4, .min_health = 50}},
         .step_count = 2,
@@ -286,9 +320,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Ashes",
         .start = "Fernsehturm",
-        .pages = {"CHAPTER 4\n\nOld Debts.",
-                  "Business is booming\nuntil the garage burns\ndown. The note says:\n\"Ostkreuz is back.\"",
-                  "Two arsonists are still\nwatching from Moabit.\nDario hands you a\npistol."},
         .steps = {GOTO("Moabit", "Check the garage"),
                   {.type = StepKill, .place = "Moabit", .text = "Take out the arsonists", .value = 2}},
         .step_count = 2,
@@ -299,8 +330,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Burn Notice",
         .start = "Moabit",
-        .pages = {"Their leader, Mira\nBrandt, drives a black\nOstblitz. It's parked\nat Warschauer Strasse.",
-                  "Return the favour.\nThree rockets should\ndo it."},
         .steps = {{.type = StepDestroyCar, .place = "Warschauer Strasse", .text = "Blow up the Ostblitz", .value = GTF_MODEL_OSTBLITZ},
                   {.type = StepLoseCops, .text = "Lose the cops", .set_wanted = 2, .hint = ShopSpray + 1}},
         .step_count = 2,
@@ -311,8 +340,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Cash Run",
         .start = "Warschauer Strasse",
-        .pages = {"Rebuilding costs money.\nDario: \"Quick cash. Two\ntills, any Imbiss or\nWaffen Kurt.\"",
-                  "\"Then meet me at\nKottbusser Tor. Don't\nbring the cops.\""},
         .steps = {{.type = StepRob, .text = "Rob two tills", .value = 2, .hint = ShopFood + 1},
                   {.type = StepLoseCops, .text = "Lose the cops", .hint = ShopSpray + 1},
                   GOTO("Kottbusser Tor", "Meet at Kottbusser Tor")},
@@ -324,8 +351,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Hold the Field",
         .start = "Kottbusser Tor",
-        .pages = {"Mira tipped off the\npolice. They are coming\nfor you at Tempelhofer\nFeld.",
-                  "No way out. Hold on for\na minute until Dario's\nvan gets there. Armor\nand an SMG help."},
         .steps = {GOTO("Tempelhofer Feld", "Go to Tempelhofer Feld"),
                   {.type = StepSurvive, .text = "Hold out!", .time_limit = 60, .set_wanted = 4}},
         .step_count = 2,
@@ -337,8 +362,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Bridge Run",
         .start = "East Side Gallery",
-        .pages = {"Mira's courier crosses\nthree Spree bridges\nevery evening.",
-                  "Beat him to all three:\nOberbaumbruecke,\nJannowitzbruecke and\nthe Museumsinsel."},
         .steps = {{.type = StepStealCar, .text = "Grab a fast car"},
                   {.type = StepGoto, .place = "Oberbaumbruecke", .text = "Bridge 1/3", .time_limit = 40, .need_car = true},
                   {.type = StepGoto, .place = "Jannowitzbruecke", .text = "Bridge 2/3", .time_limit = 45, .need_car = true},
@@ -349,8 +372,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Undercover",
         .start = "Museumsinsel",
-        .pages = {"Mira meets a corrupt\nofficial at Ostbahnhof.\nHe drives a white\nDirektor.",
-                  "Steal his car, show up\nin it and they'll never\nsuspect. Not a scratch:\n90% or better."},
         .steps = {{.type = StepStealModel, .place = "Alexanderplatz", .text = "Steal the Direktor", .value = GTF_MODEL_DIREKTOR},
                   {.type = StepGoto, .place = "Ostbahnhof", .text = "Drive it to Ostbahnhof", .need_car = true, .min_health = 90}},
         .step_count = 2,
@@ -359,8 +380,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Lake Chase",
         .start = "Schloss Koepenick",
-        .pages = {"Mira's money man\nescapes by boat down\nthe Dahme.",
-                  "A Havel Jet is moored\nat Schloss Koepenick.\nCatch him at the\nSchmoeckwitz pier."},
         .steps = {{.type = StepStealModel, .place = "Schloss Koepenick", .text = "Take the Havel Jet", .value = GTF_MODEL_HAVEL_JET},
                   {.type = StepGoto, .place = "Schmoeckwitz", .text = "Race to Schmoeckwitz", .time_limit = 150, .set_wanted = 3, .vehicle = GTF_KIND_BOAT + 1},
                   {.type = StepLoseCops, .text = "Lose the cops", .set_wanted = 2}},
@@ -370,8 +389,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Air Support",
         .start = "Olympiastadion",
-        .pages = {"Mira bought herself a\npolice helicopter. Or\nat least its pilot.",
-                  "Six rockets. Bring it\ndown before it brings\nyou down."},
         .steps = {{.type = StepDownHeli, .text = "Shoot down the chopper", .set_wanted = 4},
                   {.type = StepLoseCops, .text = "Lose the cops", .set_wanted = 2}},
         .step_count = 2,
@@ -383,8 +400,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Gardens",
         .start = "Marzahn",
-        .pages = {"Mira hides out at the\nGaerten der Welt with\ntwo bodyguards.",
-                  "Dario: \"Shotgun. Close\nrange. Make it quick.\""},
         .steps = {{.type = StepKill, .place = "Gaerten der Welt", .text = "Take out Mira's guards", .value = 3}},
         .step_count = 1,
         .reward = 1800,
@@ -395,8 +410,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Iron Rain",
         .start = "Flughafen Tempelhof",
-        .pages = {"Mira escaped and called\nin her last favour: an\narmy tank at the old\nairport.",
-                  "Ten rockets. Then\nregroup at the\nViktoriapark."},
         .steps = {{.type = StepDestroyTank, .text = "Destroy the tank", .set_wanted = 5},
                   GOTO("Viktoriapark", "Regroup at Viktoriapark")},
         .step_count = 2,
@@ -408,8 +421,6 @@ const Mission gtf_missions[] = {
     {
         .title = "The Vault",
         .start = "Viktoriapark",
-        .pages = {"Mira's cash is moving\nin a Lieferblitz van\nfrom Potsdamer Platz.",
-                  "Steal the van and get\nit to the Spandauer\nZitadelle. The money\nis your new garage."},
         .steps = {{.type = StepStealModel, .place = "Potsdamer Platz", .text = "Steal the cash van", .value = GTF_MODEL_LIEFERBLITZ},
                   {.type = StepGoto, .place = "Spandauer Zitadelle", .text = "Get it to the Zitadelle", .time_limit = 240, .set_wanted = 4, .need_car = true, .min_health = 40}},
         .step_count = 2,
@@ -419,8 +430,6 @@ const Mission gtf_missions[] = {
     {
         .title = "Last Word",
         .start = "Spandauer Zitadelle",
-        .pages = {"Broke and alone, Mira\nwants one last meeting\nat the Brandenburger\nTor.",
-                  "It's a trap, of course.\nEvery cop she still\nowns is coming. Hold\nthe gate."},
         .steps = {GOTO("Brandenburger Tor", "Go to Brandenburger Tor"),
                   {.type = StepSurvive, .text = "Hold the gate!", .time_limit = 45, .set_wanted = 5}},
         .step_count = 2,

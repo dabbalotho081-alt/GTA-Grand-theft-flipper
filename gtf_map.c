@@ -3,6 +3,7 @@
 #include <storage/storage.h>
 
 #define GTF_MAP_PATH APP_ASSETS_PATH("berlin.gtfmap")
+#define OVERVIEW_PATH APP_ASSETS_PATH("overview.gtfbmp")
 #define CHUNKS_W (MAP_TILES_W / GTF_MAP_CHUNK)
 #define CHUNKS_H (MAP_TILES_H / GTF_MAP_CHUNK)
 #define CHUNK_BYTES (GTF_MAP_CHUNK * GTF_MAP_CHUNK / 2)
@@ -13,6 +14,27 @@ static Storage* storage;
 static File* file;
 static uint8_t cache[WINDOW][WINDOW][CHUNK_BYTES];
 static int base_cx = -100, base_cy = -100;
+static uint8_t* overview;
+
+void gtf_overview_load(void) {
+    if(overview) return;
+    overview = malloc(GTF_OVERVIEW_BYTES);
+    File* f = storage_file_alloc(storage);
+    bool ok = storage_file_open(f, OVERVIEW_PATH, FSAM_READ, FSOM_OPEN_EXISTING) &&
+              storage_file_read(f, overview, GTF_OVERVIEW_BYTES) == GTF_OVERVIEW_BYTES;
+    storage_file_close(f);
+    storage_file_free(f);
+    if(!ok) memset(overview, 0, GTF_OVERVIEW_BYTES);
+}
+
+void gtf_overview_free(void) {
+    free(overview);
+    overview = NULL;
+}
+
+const uint8_t* gtf_overview(void) {
+    return overview;
+}
 
 bool gtf_map_open(void) {
     storage = furi_record_open(RECORD_STORAGE);
@@ -30,6 +52,7 @@ bool gtf_map_open(void) {
 }
 
 void gtf_map_close(void) {
+    gtf_overview_free();
     storage_file_close(file);
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);

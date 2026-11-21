@@ -12,9 +12,9 @@
 #define VIEW_BYTES (SCREEN_W * SCREEN_H / 8)
 #define SKIP_HINT_MS 2500
 
-// Two slides in RAM: the one on screen and the next one, read ahead from the SD card.
-static uint8_t* slide_buf[2];
-static int8_t slide_in[2];
+// One slide in RAM at a time, read from the SD card when it comes up.
+static uint8_t* slide_buf;
+static int8_t slide_in;
 static uint8_t* view;
 static bool pix_ok;
 
@@ -47,23 +47,20 @@ static int slide_at(uint32_t ms) {
 
 static void ensure_loaded(int slide) {
     if(!pix_ok || slide >= GTF_SLIDE_COUNT) return;
-    int slot = slide % 2;
-    if(slide_in[slot] == slide) return;
-    if(read_slide(slide, slide_buf[slot])) {
-        slide_in[slot] = (int8_t)slide;
+    if(slide_in == slide) return;
+    if(read_slide(slide, slide_buf)) {
+        slide_in = (int8_t)slide;
     } else {
         pix_ok = false;
     }
 }
 
 void gtf_loading_begin(GTFGame* game) {
-    slide_buf[0] = malloc(GTF_SLIDE_MAX_BYTES);
-    slide_buf[1] = malloc(GTF_SLIDE_MAX_BYTES);
+    slide_buf = malloc(GTF_SLIDE_MAX_BYTES);
     view = malloc(VIEW_BYTES);
-    slide_in[0] = slide_in[1] = -1;
+    slide_in = -1;
     pix_ok = true;
     ensure_loaded(0);
-    ensure_loaded(1);
 
     if(game->settings.music) gtf_music_start();
     game->loading_start = furi_get_tick();
@@ -73,11 +70,9 @@ void gtf_loading_begin(GTFGame* game) {
 
 void gtf_loading_end(GTFGame* game) {
     gtf_music_stop();
-    for(int i = 0; i < 2; i++) {
-        free(slide_buf[i]);
-        slide_buf[i] = NULL;
-        slide_in[i] = -1;
-    }
+    free(slide_buf);
+    slide_buf = NULL;
+    slide_in = -1;
     free(view);
     view = NULL;
     game->skip_held = false;
@@ -92,7 +87,6 @@ void gtf_loading_tick(GTFGame* game) {
     uint32_t now = furi_get_tick();
     int slide = slide_at(now - game->loading_start);
     ensure_loaded(slide);
-    ensure_loaded(slide + 1);
 
     if(now - game->loading_start >= game->loading_ms ||
        (game->skip_held && now - game->skip_since >= SKIP_HOLD_MS)) {
@@ -134,7 +128,8 @@ static void crop(const uint8_t* src, int w, int x, int y) {
 }
 
 static int lerp(int a, int b, uint32_t t, uint32_t len) {
-    return a + (int)((int64_t)(b - a) * (int64_t)t / (int64_t)len);
+    // 32-bit maths: (b - a) * t stays well under 2^31 for these moves and timings.
+    return a + (b - a) * (int)t / (int)len;
 }
 
 static void draw_logo(Canvas* canvas, uint32_t t, int y) {
@@ -224,9 +219,8 @@ void gtf_loading_draw(Canvas* canvas, GTFGame* game) {
     uint32_t t = elapsed - start;
     if(t > len) t = len;
 
-    int slot = slide % 2;
-    if(view && slide_in[slot] == slide) {
-        crop(slide_buf[slot], s->w, lerp(s->x0, s->x1, t, len), lerp(s->y0, s->y1, t, len));
+    if(view && slide_in == slide) {
+        crop(slide_buf, s->w, lerp(s->x0, s->x1, t, len), lerp(s->y0, s->y1, t, len));
         canvas_set_color(canvas, ColorBlack);
         canvas_draw_xbm(canvas, 0, 0, SCREEN_W, SCREEN_H, view);
     } else {

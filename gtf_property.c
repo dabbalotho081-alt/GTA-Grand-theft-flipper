@@ -1,5 +1,6 @@
 #include "gtf_property.h"
 #include "gtf_shops.h"
+#include "gtf_map.h"
 
 #include <storage/storage.h>
 
@@ -221,6 +222,7 @@ void gtf_realty_open(GTFGame* game) {
     game->realty_note = NULL;
     game->keys_held = 0;
     game->ok_held = false;
+    gtf_overview_load();
     game->state = GameStateRealty;
 }
 

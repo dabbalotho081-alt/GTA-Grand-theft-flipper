@@ -20,6 +20,7 @@
 #define GTF_OVERVIEW_W 208
 #define GTF_OVERVIEW_H 172
 #define GTF_OVERVIEW_SCALE 8
+#define GTF_OVERVIEW_BYTES 4472 // in files/overview.gtfbmp
 
 typedef struct {
     uint16_t tx, ty;
@@ -58,4 +59,3 @@ typedef struct {
 } GTFPier;
 
 extern const GTFPier gtf_piers[GTF_PIER_COUNT];
-extern const uint8_t gtf_overview[];

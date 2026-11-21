@@ -1,0 +1,350 @@
+# GTF mission briefings, shown before each story mission.
+# One block per mission: "@<number> <title>", then up to 3 pages separated by a line
+# holding just "~". Each page fits 4 lines of 24 characters.
+
+@1 Welcome to Berlin
+Kai steps off the train
+at Hauptbahnhof with
+empty pockets and one
+phone number.
+~
+Cousin Dario: "Meet me
+at the Spaeti on
+Rosenthaler Platz. I
+have work for you."
+@2 Wheels
+Dario: "Frau Lindner
+runs every Spaeti from
+here to the Spree. She
+needs a car. Any car."
+~
+"Bring it to her garage
+at Kottbusser Tor. Try
+not to scratch it."
+@3 Hot Delivery
+Frau Lindner: "Dario
+says you are quick.
+Let us find out."
+~
+"Grab a package at
+Alexanderplatz and take
+it to the East Side
+Gallery. Two minutes."
+@4 Clean Getaway
+The buyer was an
+undercover cop. Sirens
+are coming from every
+direction.
+~
+Shake them off, then
+lie low at Tempelhofer
+Feld until it is quiet.
+@5 Turf War
+The Ostkreuz crew sent
+a dealer to sell on
+Lindner's corner at
+Hermannplatz.
+~
+Lindner: "Pick up a gun
+at Checkpoint Charlie.
+Then make sure he never
+comes back."
+@6 Ku'damm Run
+The Ostkreuz crew wants
+revenge. Lindner has a
+driver waiting for you
+out west.
+~
+"He leaves the Ku'damm
+in 100 seconds. With or
+without you."
+@7 Heat
+The driver hands you a
+briefcase: the Ostkreuz
+crew's books. Every cop
+in town wants it.
+~
+"Bring it to the old
+stadium. And keep an
+eye on the sky."
+@8 Last Flight
+Days later. Lindner
+sold you out to keep
+the books for herself.
+~
+Now the army is rolling
+in. One way out: a
+plane from BER.
+~
+Don't stop. Don't look
+back.
+@9 Homecoming
+CHAPTER 2
+
+One year later.
+~
+Kai lands at BER with a
+new passport and an old
+grudge. Lindner owns
+half of Berlin now.
+~
+A message from Dario:
+"Treptower Park. Come
+alone. Come fast."
+@10 Gear Up
+Dario: "Lindner's crew
+carries heat these days.
+You need armor before
+anything else."
+~
+"Here's a pistol and a
+little cash. Waffen Kurt
+will sort you out. Then
+go to Hermannplatz."
+@11 Fast Company
+Lindner's courier moves
+cash in fancy cars. To
+keep up, you need
+something better.
+~
+Steal an Uncommon car
+or better, then reach
+Potsdamer Platz before
+he makes the drop.
+@12 Sky Watch
+The courier called it
+in. A police chopper is
+already overhead.
+~
+Dario tosses you a
+rocket launcher. "Bring
+it down, then vanish."
+@13 Lieutenants
+Lindner rules through
+three lieutenants. They
+meet every Friday at
+Alexanderplatz.
+~
+Dario: "Here's an SMG.
+All three, Kai. Don't
+let a single one get
+away."
+@14 Paint Job
+Every cop in Mitte saw
+that. Three stars and
+climbing.
+~
+Drive through a Lack &
+Go for fresh paint, then
+meet Dario at the
+Oberbaumbruecke.
+@15 Checkpoint Run
+Lindner's banker only
+trusts the fastest
+driver in town.
+~
+Prove it: Checkpoint
+Charlie, Gendarmenmarkt,
+Brandenburger Tor. The
+clock is running.
+@16 Tank Trap
+Lindner bribed an army
+officer. A tank guards
+the road to her villa.
+~
+Dario: "Ten rockets.
+That thing goes down,
+then we head for the
+Teufelsberg."
+@17 The Books
+From the old listening
+station you spot her:
+Lindner, walking in the
+Botanischer Garten.
+~
+She still carries the
+Ostkreuz books. This
+ends today.
+@18 Kings of Berlin
+Lindner is gone and the
+books are yours. The
+whole city knows the
+name Kai.
+~
+Dario: "One last ride.
+Meet me at the
+Fernsehturm. Arrive in
+style: a Rare car."
+@19 New Business
+CHAPTER 3
+
+Spree Motors.
+~
+Kai and Dario open an
+export garage in Moabit.
+Buyers abroad pay well
+for good cars.
+~
+First order: anything
+Rare or better. Keep it
+in one piece.
+@20 Night Falcon
+A collector wants a
+Nachtfalke. One is
+parked outside the
+KaDeWe right now.
+~
+Bring it to the
+Hauptbahnhof in two
+minutes. Keep the paint
+nice: 80% or better.
+@21 Water Route
+The next buyer only
+trusts the water. A
+Havel Jet is moored
+by the beach.
+~
+Meet his yacht off the
+Pfaueninsel. The river
+police have a chopper
+up today.
+@22 Shortcut
+Dario bets you can't
+beat his time across
+the Tiergarten.
+~
+A Kiezrad 125 is parked
+at the gate. Bikes ride
+through the park. Go!
+@23 The Collector
+The collector paid for
+the Nachtfalke in fake
+notes. He hides at
+Schloss Charlottenburg.
+~
+Dario: "Him and his
+two bodyguards. Take
+this SMG."
+@24 Export Empire
+The big one: a buyer
+wants a Hyperion. One
+is parked at Potsdamer
+Platz.
+~
+Get it to the cargo
+planes at BER, at least
+half intact. All of
+Berlin will chase you.
+@25 Ashes
+CHAPTER 4
+
+Old Debts.
+~
+Business is booming
+until the garage burns
+down. The note says:
+"Ostkreuz is back."
+~
+Two arsonists are still
+watching from Moabit.
+Dario hands you a
+pistol.
+@26 Burn Notice
+Their leader, Mira
+Brandt, drives a black
+Ostblitz. It's parked
+at Warschauer Strasse.
+~
+Return the favour.
+Three rockets should
+do it.
+@27 Cash Run
+Rebuilding costs money.
+Dario: "Quick cash. Two
+tills, any Imbiss or
+Waffen Kurt."
+~
+"Then meet me at
+Kottbusser Tor. Don't
+bring the cops."
+@28 Hold the Field
+Mira tipped off the
+police. They are coming
+for you at Tempelhofer
+Feld.
+~
+No way out. Hold on for
+a minute until Dario's
+van gets there. Armor
+and an SMG help.
+@29 Bridge Run
+Mira's courier crosses
+three Spree bridges
+every evening.
+~
+Beat him to all three:
+Oberbaumbruecke,
+Jannowitzbruecke and
+the Museumsinsel.
+@30 Undercover
+Mira meets a corrupt
+official at Ostbahnhof.
+He drives a white
+Direktor.
+~
+Steal his car, show up
+in it and they'll never
+suspect. Not a scratch:
+90% or better.
+@31 Lake Chase
+Mira's money man
+escapes by boat down
+the Dahme.
+~
+A Havel Jet is moored
+at Schloss Koepenick.
+Catch him at the
+Schmoeckwitz pier.
+@32 Air Support
+Mira bought herself a
+police helicopter. Or
+at least its pilot.
+~
+Six rockets. Bring it
+down before it brings
+you down.
+@33 Gardens
+Mira hides out at the
+Gaerten der Welt with
+two bodyguards.
+~
+Dario: "Shotgun. Close
+range. Make it quick."
+@34 Iron Rain
+Mira escaped and called
+in her last favour: an
+army tank at the old
+airport.
+~
+Ten rockets. Then
+regroup at the
+Viktoriapark.
+@35 The Vault
+Mira's cash is moving
+in a Lieferblitz van
+from Potsdamer Platz.
+~
+Steal the van and get
+it to the Spandauer
+Zitadelle. The money
+is your new garage.
+@36 Last Word
+Broke and alone, Mira
+wants one last meeting
+at the Brandenburger
+Tor.
+~
+It's a trap, of course.
+Every cop she still
+owns is coming. Hold
+the gate.

@@ -2,8 +2,11 @@
 
 #include <furi.h>
 #include <furi_hal.h>
-#include <math.h>
+#include <stdlib.h>
+#include <storage/storage.h>
 
+#define MUSIC_PATH APP_ASSETS_PATH("music.gtfsong")
+#define MUSIC_HEADER 4
 #define GAP_MS 30
 #define SHORT_MS 28
 #define SLIDE_MS 120
@@ -27,7 +30,7 @@ typedef struct {
 typedef struct {
     const char* artist;
     const char* title;
-    const Note* notes;
+    uint16_t offset; // first note in files/music.gtfsong
     uint16_t count;
     uint8_t unit_ms;
     uint32_t length_ms;
@@ -41,8 +44,45 @@ typedef struct {
     uint32_t length_ms;
 } Station;
 
-// All the music, composed by tools/gen_music.py.
+// The song list, composed by tools/gen_music.py. The notes are on the SD card.
 #include "gtf_songs.h"
+
+// The notes of the song that's playing: the only music in RAM.
+static Note* notes;
+static int8_t notes_song = -1;
+
+static bool load_song(int song) {
+    if(notes_song == song) return true;
+    if(!notes) notes = malloc(MAX_SONG_NOTES * sizeof(Note));
+    const Song* s = &SONGS[song];
+    size_t bytes = s->count * sizeof(Note);
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    File* file = storage_file_alloc(storage);
+    bool ok = storage_file_open(file, MUSIC_PATH, FSAM_READ, FSOM_OPEN_EXISTING) &&
+              storage_file_seek(file, MUSIC_HEADER + s->offset * sizeof(Note), true) &&
+              storage_file_read(file, notes, bytes) == bytes;
+    storage_file_close(file);
+    storage_file_free(file);
+    furi_record_close(RECORD_STORAGE);
+    notes_song = ok ? (int8_t)song : -1;
+    return ok;
+}
+
+static void free_song(void) {
+    free(notes);
+    notes = NULL;
+    notes_song = -1;
+}
+
+// Equal temperament from a table of one octave, so the app doesn't need powf.
+static const float OCTAVE4[12] = {
+    261.63f, 277.18f, 293.66f, 311.13f, 329.63f, 349.23f, 369.99f, 392.00f, 415.30f, 440.00f, 466.16f, 493.88f};
+
+static float midi_hz(int note) {
+    int octave = note / 12 - 5;
+    float f = OCTAVE4[note % 12];
+    return octave >= 0 ? f * (float)(1 << octave) : f / (float)(1 << -octave);
+}
 
 static bool playing;
 static int8_t station = -1; // -1 while the loading theme plays
@@ -129,10 +169,10 @@ void gtf_radio_tune(int s) {
 }
 
 static float note_freq(const Note* n, uint32_t t) {
-    float f = 440.0f * powf(2.0f, ((float)n->note - 69.0f) / 12.0f);
+    float f = midi_hz(n->note);
     int slide = n->fx >> 4;
     if(slide && t < SLIDE_MS) {
-        float from = 440.0f * powf(2.0f, ((float)(n->note + slide - 8) - 69.0f) / 12.0f);
+        float from = midi_hz(n->note + slide - 8);
         f = from + (f - from) * (float)t / SLIDE_MS;
     }
     if((n->fx & FX_KICK) && t < KICK_MS) f *= 1.0f + 1.5f * (1.0f - (float)t / KICK_MS);
@@ -156,13 +196,17 @@ void gtf_music_update(void) {
         t = (furi_get_tick() - start_ms) % song->length_ms;
     }
 
+    if(!load_song(song - SONGS)) {
+        gtf_music_stop();
+        return;
+    }
     uint16_t index = 0;
     uint32_t note_start = 0;
-    while(index < song->count - 1 && t >= note_start + song->notes[index].units * song->unit_ms) {
-        note_start += song->notes[index].units * song->unit_ms;
+    while(index < song->count - 1 && t >= note_start + notes[index].units * song->unit_ms) {
+        note_start += notes[index].units * song->unit_ms;
         index++;
     }
-    const Note* n = &song->notes[index];
+    const Note* n = &notes[index];
     uint32_t in_note = t - note_start;
     uint32_t len = n->units * song->unit_ms;
     bool on = n->note != 0 && ((n->fx & FX_LEG) || in_note + GAP_MS < len) &&
@@ -186,4 +230,5 @@ void gtf_music_stop(void) {
     if(furi_hal_speaker_is_mine()) furi_hal_speaker_release();
     playing = false;
     station = -1;
+    free_song();
 }

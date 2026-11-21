@@ -746,12 +746,18 @@ def main():
     o = Out()
     defs = []
 
+    # Vehicles are stored facing up only, mask and ink; the app rotates them and works out the
+    # shadow when it draws them, which keeps 31 models x 4 directions out of RAM.
     rows = []
+    biggest = 0
     for name, shape, style, *_ in VEHICLES:
-        art = paint(shape, style)
-        rows.append("{" + ", ".join(o.sprite(d, True) for d in directions(parse(art))) + "}")
+        art = parse(paint(shape, style))
+        w, h, m, i, _ = layers(art)
+        biggest = max(biggest, (w + 7) // 8 * h, (h + 7) // 8 * w)
+        rows.append(f"{{{w}, {h}, {o.array(m)}, {o.array(i)}, NULL}}")
     defs.append(f"#define GTF_SPRITE_CAR_TYPES {len(VEHICLES)}")
-    defs.append("static const GTFSprite spr_cars[GTF_SPRITE_CAR_TYPES][4] = {\n    " + ",\n    ".join(rows) + "};")
+    defs.append(f"#define GTF_CAR_SPRITE_MAX_BYTES {biggest} // the largest car in any direction")
+    defs.append("static const GTFSprite spr_car_up[GTF_SPRITE_CAR_TYPES] = {\n    " + ",\n    ".join(rows) + "};")
 
     def animated(name, frames, shadow=False):
         rows = ["{" + ", ".join(o.sprite(d, shadow) for d in directions(parse(f))) + "}" for f in frames]

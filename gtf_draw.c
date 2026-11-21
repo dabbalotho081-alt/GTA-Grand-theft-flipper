@@ -42,6 +42,45 @@ static void draw_sprite(Canvas* canvas, const GTFSprite* s, int cx, int cy) {
     canvas_draw_xbm(canvas, x, y, s->w, s->h, s->ink);
 }
 
+// Vehicles are stored facing up; this turns one to face `dir` and adds its shadow
+// (the mask on a checkerboard). The result lives until the next call.
+const GTFSprite* gtf_car_sprite(uint8_t type, Direction dir) {
+    static uint8_t mask[GTF_CAR_SPRITE_MAX_BYTES], ink[GTF_CAR_SPRITE_MAX_BYTES], shadow[GTF_CAR_SPRITE_MAX_BYTES];
+    static GTFSprite out = {0, 0, mask, ink, shadow};
+    const GTFSprite* up = &spr_car_up[type];
+    int w = up->w, h = up->h, src_row = (w + 7) / 8;
+    bool turned = dir == DirLeft || dir == DirRight;
+    int nw = turned ? h : w, nh = turned ? w : h, row = (nw + 7) / 8;
+    memset(mask, 0, sizeof(mask));
+    memset(ink, 0, sizeof(ink));
+    memset(shadow, 0, sizeof(shadow));
+    for(int y = 0; y < nh; y++) {
+        for(int x = 0; x < nw; x++) {
+            int sx = x, sy = y;
+            if(dir == DirDown) {
+                sx = w - 1 - x;
+                sy = h - 1 - y;
+            } else if(dir == DirRight) {
+                sx = y;
+                sy = h - 1 - x;
+            } else if(dir == DirLeft) {
+                sx = w - 1 - y;
+                sy = x;
+            }
+            int si = sy * src_row + sx / 8, sb = 1 << (sx % 8);
+            int di = y * row + x / 8, db = 1 << (x % 8);
+            if(up->mask[si] & sb) {
+                mask[di] |= db;
+                if((x + y) % 2 == 0) shadow[di] |= db;
+            }
+            if(up->ink[si] & sb) ink[di] |= db;
+        }
+    }
+    out.w = (uint8_t)nw;
+    out.h = (uint8_t)nh;
+    return &out;
+}
+
 static bool on_screen(int sx, int sy, int margin) {
     return sx > -margin && sx < SCREEN_W + margin && sy > -margin && sy < SCREEN_H + margin;
 }
@@ -712,7 +751,7 @@ static void draw_title(Canvas* canvas, GTFGame* game) {
 
     canvas_draw_box(canvas, 0, 53, SCREEN_W, 11);
     int car_x = (int)((game->tick * 2) % 160) - 16;
-    draw_sprite(canvas, &spr_cars[0][DirRight], car_x, 58);
+    draw_sprite(canvas, gtf_car_sprite(0, DirRight), car_x, 58);
     if((game->tick / 8) % 2) {
         canvas_set_font(canvas, FontSecondary);
         canvas_set_color(canvas, ColorWhite);
@@ -779,10 +818,10 @@ static void draw_briefing(Canvas* canvas, GTFGame* game) {
     canvas_draw_str(canvas, 3, 9, title);
     canvas_set_color(canvas, ColorBlack);
     canvas_set_font(canvas, FontSecondary);
-    draw_lines(canvas, 3, 21, m->pages[game->story.page], 9);
+    draw_lines(canvas, 3, 21, gtf_story_page(game, game->story.page), 9);
 
-    int pages = 0;
-    while(pages < MISSION_PAGES && m->pages[pages]) pages++;
+    int pages = gtf_story_page_count(game);
+    if(pages < 1) pages = 1;
     for(int i = 0; i < pages; i++) {
         if(i == game->story.page) {
             canvas_draw_disc(canvas, 4 + i * 6, 60, 2);
@@ -894,6 +933,7 @@ static void draw_house_markers(Canvas* canvas, GTFGame* game, int cam_x, int cam
 
 static void draw_mini_map(Canvas* canvas, int x0, int y0, int w, int h, int tx, int ty, bool blink) {
     const int row_bytes = (GTF_OVERVIEW_W + 7) / 8;
+    const uint8_t* overview = gtf_overview();
     int cx = tx / GTF_OVERVIEW_SCALE - w / 2, cy = ty / GTF_OVERVIEW_SCALE - h / 2;
     uint8_t row[8];
     canvas_set_color(canvas, ColorWhite);
@@ -907,7 +947,7 @@ static void draw_mini_map(Canvas* canvas, int x0, int y0, int w, int h, int tx, 
         for(int x = 0; x < w && x < 64; x++) {
             int ox = cx + x;
             if(ox < 0 || ox >= GTF_OVERVIEW_W) continue;
-            if(gtf_overview[oy * row_bytes + ox / 8] & (1 << (ox % 8))) row[x / 8] |= 1 << (x % 8);
+            if(overview && overview[oy * row_bytes + ox / 8] & (1 << (ox % 8))) row[x / 8] |= 1 << (x % 8);
         }
         canvas_draw_xbm(canvas, x0, y0 + y, w, 1, row);
     }
@@ -1051,7 +1091,7 @@ static void draw_dealer(Canvas* canvas, GTFGame* game) {
     canvas_set_color(canvas, ColorBlack);
 
     // Showroom: the car side-on at double size, with a turntable line under it.
-    const GTFSprite* s = &spr_cars[i][DirRight];
+    const GTFSprite* s = gtf_car_sprite(i, DirRight);
     int px = 22 - s->w, py = 30 - s->h;
     canvas_set_color(canvas, ColorWhite);
     draw_xbm_2x(canvas, px, py, s->w, s->h, s->mask);
@@ -1207,6 +1247,7 @@ static void draw_city_map(Canvas* canvas, GTFGame* game) {
     int mx = game->map_x, my = game->map_y;
     int view_h = SCREEN_H - MAP_TOP;
     const int row_bytes = (GTF_OVERVIEW_W + 7) / 8;
+    const uint8_t* overview = gtf_overview();
     uint8_t row[SCREEN_W / 8];
 
     // Copy the visible part of the overview one row at a time.
@@ -1219,7 +1260,7 @@ static void draw_city_map(Canvas* canvas, GTFGame* game) {
         for(int x = 0; x < SCREEN_W; x++) {
             int ox = mx + x;
             if(ox < 0 || ox >= GTF_OVERVIEW_W) continue;
-            if(gtf_overview[oy * row_bytes + ox / 8] & (1 << (ox % 8))) row[x / 8] |= 1 << (x % 8);
+            if(overview && overview[oy * row_bytes + ox / 8] & (1 << (ox % 8))) row[x / 8] |= 1 << (x % 8);
         }
         canvas_draw_xbm(canvas, 0, MAP_TOP + y, SCREEN_W, 1, row);
     }
@@ -1535,7 +1576,7 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         if(!car->active) continue;
         int sx = (int)car->x - cam_x, sy = (int)car->y - cam_y;
         if(!on_screen(sx, sy, 10)) continue;
-        draw_sprite(canvas, &spr_cars[car->type][car->dir], sx, sy);
+        draw_sprite(canvas, gtf_car_sprite(car->type, car->dir), sx, sy);
         if(car->fire) draw_sprite(canvas, (game->tick / 3) % 2 ? &spr_flame0 : &spr_flame1, sx, sy - 2);
     }
 

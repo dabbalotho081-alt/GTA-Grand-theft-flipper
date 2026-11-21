@@ -1477,6 +1477,12 @@ void gtf_game_tick(GTFGame* game) {
         return;
     }
     radio_tick(game);
+    // The overview map only takes up RAM while a map is showing.
+    if(game->state == GameStateMap || game->state == GameStateRealty) {
+        gtf_overview_load();
+    } else {
+        gtf_overview_free();
+    }
     if(game->state != GameStatePlaying) return;
 
     play_tick(game);
@@ -1607,6 +1613,7 @@ static void handle_menu(GTFGame* game, InputKey key) {
             game->map_y = (int)game->player.y / (TILE_SIZE * GTF_OVERVIEW_SCALE) - (SCREEN_H - 10) / 2;
             game->map_filter = 0;
             clamp_map(game);
+            gtf_overview_load();
             game->state = GameStateMap;
             break;
         case MenuStory:
@@ -1652,7 +1659,8 @@ static bool* setting(GTFGame* game, int row) {
 
 static int briefing_pages(GTFGame* game) {
     int n = 0;
-    while(n < MISSION_PAGES && gtf_missions[game->story.mission].pages[n]) n++;
+    n = gtf_story_page_count(game);
+    if(n < 1) n = 1;
     return n;
 }
 

@@ -300,7 +300,7 @@ place and its district. Each cut flashes white like a camera shutter.
 The theme, "Spree Nights", is a synthwave track in A minor at 128 BPM over Am - F - C - G: a
 galloping bass intro, arpeggios, a pumping lead hook with a drum hit on every beat, a breakdown
 and a riser, then the hook an octave higher. It is composed in `tools/gen_music.py`, which writes
-the note tables (`gtf_songs.h`) and the preview. It is also on the car radio.
+the notes (`files/music.gtfsong`), the song list (`gtf_songs.h`) and the preview. It is also on the car radio.
 
 **Hold Down for 3 seconds to skip** (a bar fills up while you hold it; tapping any other
 button pops up a reminder). Back quits the app. Tips
@@ -373,6 +373,22 @@ The same script holds the list of car models and generates `gtf_cars.c`.
 
 ![Chapter 4: Old Debts](docs/chapter4.png)
 
+## Memory
+
+A Flipper app has to fit its code and built-in data in RAM alongside the firmware, so GTF keeps
+anything it doesn't need every frame on the SD card and loads it only while it's in use:
+
+| On the SD card (`files/`) | In RAM only while... |
+|---------------------------|----------------------|
+| `berlin.gtfmap`, the street map | always, but only the 3x3 chunks around you (4.6 KB) |
+| `music.gtfsong`, all the songs | a song is playing, just that song (up to 1.3 KB) |
+| `briefings.txt`, mission briefings | a briefing is on screen (256 bytes) |
+| `overview.gtfbmp`, the city overview | the City Map or the estate agent is open (4.4 KB) |
+| `loading.gtfpix`, the photos | the loading screen runs, one photo at a time (2 KB) |
+
+Vehicle sprites are stored facing up only, and turned and shaded as they're drawn. Together this
+keeps the app's code and data to about 75 KB.
+
 ## Building
 
 With [uFBT](https://github.com/flipperdevices/flipperzero-ufbt):
@@ -426,14 +442,17 @@ Tile values: 0 building, 1 main road, 2 street, 3 sidewalk/pedestrian, 4 park, 5
 ├── gtf_extras.c/.h        # Packages, weather, vibration, stats and settings
 ├── gtf_loading.c/.h       # Loading screen: photo slideshow, logo, hold-to-skip
 ├── gtf_music.c/.h         # Plays the loading theme and the car radio on the speaker
-├── gtf_songs.h            # Generated note tables: loading theme and radio stations
+├── gtf_songs.h            # Generated song and station list (notes are in files/)
 ├── gtf_slides.h           # Generated slide list and logo
 ├── gtf_draw.c             # Rendering (map, sprites, HUD)
 ├── gtf_map.c/.h           # Streams map chunks from the SD card
 ├── gtf_map_data.c/.h      # Generated landmarks, districts, pickups, planes
-├── gtf_sprites.h          # Generated sprite bitmaps
+├── gtf_sprites.h          # Generated sprite bitmaps (vehicles facing up; rotated when drawn)
 ├── files/berlin.gtfmap    # Generated map, installed with the app
 ├── files/loading.gtfpix   # Generated loading-screen photos
+├── files/music.gtfsong    # Generated notes for the theme and the radio
+├── files/overview.gtfbmp  # Generated city overview for the map screens
+├── files/briefings.txt    # Mission briefings (plain text, editable)
 ├── tools/gen_berlin_map.py
 ├── tools/gen_sprites.py
 ├── tools/gen_loading.py
