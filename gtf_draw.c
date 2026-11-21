@@ -248,6 +248,45 @@ static int neighbor_level(int tx, int ty) {
     return tile(tx, ty) == TileBuilding ? level_of(tx, ty) : 0;
 }
 
+// Fills the shape a rectangle sweeps through as it slides (and grows) from A to B: one span per
+// row, instead of a stack of overlapping boxes. Rectangles are half-open: [x0, x1) x [y0, y1).
+static void fill_sweep(Canvas* canvas, int ax0, int ay0, int ax1, int ay1, int bx0, int by0, int bx1, int by1) {
+    int ymin = ay0 < by0 ? ay0 : by0, ymax = (ay1 > by1 ? ay1 : by1) - 1;
+    if(ymin < 0) ymin = 0;
+    if(ymax > SCREEN_H - 1) ymax = SCREEN_H - 1;
+    for(int y = ymin; y <= ymax; y++) {
+        // The part t of the slide (0 = A, 1 = B) at which the rectangle covers this row.
+        float lo = 0.0f, hi = 1.0f;
+        float a = (float)ay0, d = (float)(by0 - ay0); // top edge must be at or above y
+        if(d > 0) {
+            float t = ((float)y - a) / d;
+            if(t < hi) hi = t;
+        } else if(d < 0) {
+            float t = ((float)y - a) / d;
+            if(t > lo) lo = t;
+        } else if(a > (float)y) {
+            continue;
+        }
+        a = (float)(ay1 - 1), d = (float)(by1 - ay1); // bottom edge must be at or below y
+        if(d > 0) {
+            float t = ((float)y - a) / d;
+            if(t > lo) lo = t;
+        } else if(d < 0) {
+            float t = ((float)y - a) / d;
+            if(t < hi) hi = t;
+        } else if(a < (float)y) {
+            continue;
+        }
+        if(lo > hi) continue;
+        float l0 = (float)ax0 + (float)(bx0 - ax0) * lo, l1 = (float)ax0 + (float)(bx0 - ax0) * hi;
+        float r0 = (float)ax1 + (float)(bx1 - ax1) * lo, r1 = (float)ax1 + (float)(bx1 - ax1) * hi;
+        int x0 = (int)((l0 < l1 ? l0 : l1) + 0.5f), x1 = (int)((r0 > r1 ? r0 : r1) + 0.5f);
+        if(x0 < 0) x0 = 0;
+        if(x1 > SCREEN_W) x1 = SCREEN_W;
+        if(x1 > x0) canvas_draw_box(canvas, x0, y, x1 - x0, 1);
+    }
+}
+
 static void draw_building_level(Canvas* canvas, int cam_x, int cam_y, int level) {
     int h = HEIGHTS[level];
 
@@ -266,19 +305,9 @@ static void draw_building_level(Canvas* canvas, int cam_x, int cam_y, int level)
 
                 if(pass == 0) {
                     if(up >= level && down >= level && left >= level && right >= level) continue;
-                    // Walls: sweep the footprint up to the roof.
-                    int steps = abs(rx0 - sx);
-                    if(abs(ry0 - sy) > steps) steps = abs(ry0 - sy);
-                    if(abs(rx1 - sx - TILE_SIZE) > steps) steps = abs(rx1 - sx - TILE_SIZE);
-                    if(abs(ry1 - sy - TILE_SIZE) > steps) steps = abs(ry1 - sy - TILE_SIZE);
+                    // Walls: everything the footprint sweeps through on its way up to the roof.
                     canvas_set_color(canvas, ColorBlack);
-                    for(int k = 0; k <= steps; k++) {
-                        int bx0 = sx + (rx0 - sx) * k / (steps ? steps : 1);
-                        int by0 = sy + (ry0 - sy) * k / (steps ? steps : 1);
-                        int bx1 = sx + TILE_SIZE + (rx1 - sx - TILE_SIZE) * k / (steps ? steps : 1);
-                        int by1 = sy + TILE_SIZE + (ry1 - sy - TILE_SIZE) * k / (steps ? steps : 1);
-                        canvas_draw_box(canvas, bx0, by0, bx1 - bx0, by1 - by0);
-                    }
+                    fill_sweep(canvas, sx, sy, sx + TILE_SIZE, sy + TILE_SIZE, rx0, ry0, rx1, ry1);
                     continue;
                 }
 

@@ -394,6 +394,9 @@ Free RAM is shown in the top-right corner of the title screen and at the top of 
 page (with the lowest it has been since the Flipper started), which helps if the app won't open
 or stops responding on your Flipper.
 
+Moving between map chunks slides the 3x3 window across and only reads the new row or column of
+chunks from the SD card. The game ticks at a steady 20 per second whatever buttons you press.
+
 Vehicle sprites are stored facing up only, and turned and shaded as they're drawn. Together this
 keeps the app's code and data to about 75 KB.
 

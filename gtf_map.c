@@ -58,25 +58,22 @@ void gtf_map_close(void) {
     furi_record_close(RECORD_STORAGE);
 }
 
-static uint32_t read_u32(uint32_t offset) {
-    uint8_t b[4] = {0};
-    storage_file_seek(file, offset, true);
-    storage_file_read(file, b, 4);
-    return b[0] | (b[1] << 8) | (b[2] << 16) | ((uint32_t)b[3] << 24);
-}
-
 static void load_chunk(int cx, int cy, uint8_t* out) {
     if(cx < 0 || cy < 0 || cx >= CHUNKS_W || cy >= CHUNKS_H) {
         memset(out, TileWater | (TileWater << 4), CHUNK_BYTES);
         return;
     }
-    uint32_t index_pos = HEADER_BYTES + 4 * (uint32_t)(cy * CHUNKS_W + cx);
-    uint32_t start = read_u32(index_pos);
-    uint32_t end = read_u32(index_pos + 4);
+    // This chunk's start and the next one's, read together: the end of one is the start of the next.
+    uint8_t idx[8] = {0};
+    storage_file_seek(file, HEADER_BYTES + 4 * (uint32_t)(cy * CHUNKS_W + cx), true);
+    storage_file_read(file, idx, sizeof(idx));
+    uint32_t start = idx[0] | (idx[1] << 8) | (idx[2] << 16) | ((uint32_t)idx[3] << 24);
+    uint32_t end = idx[4] | (idx[5] << 8) | (idx[6] << 16) | ((uint32_t)idx[7] << 24);
 
     memset(out, 0, CHUNK_BYTES);
+    if(end <= start) return;
     storage_file_seek(file, start, true);
-    uint8_t buf[128];
+    static uint8_t buf[256]; // static: keeps the game thread's stack small
     int tile = 0;
     uint32_t left = end - start;
     while(left > 0 && tile < GTF_MAP_CHUNK * GTF_MAP_CHUNK) {
@@ -96,9 +93,26 @@ void gtf_map_focus(float x, float y) {
     int cx = (int)x / TILE_SIZE / GTF_MAP_CHUNK - 1;
     int cy = (int)y / TILE_SIZE / GTF_MAP_CHUNK - 1;
     if(cx == base_cx && cy == base_cy) return;
-    for(int j = 0; j < WINDOW; j++) {
-        for(int i = 0; i < WINDOW; i++) {
-            load_chunk(cx + i, cy + j, cache[j][i]);
+    int dx = cx - base_cx, dy = cy - base_cy;
+    if(dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) {
+        // Moved into a neighbouring chunk: slide the chunks we already have across, in place,
+        // and only read the new edge from the SD card (3 chunks, or 5 on a diagonal, not 9).
+        // Walking in the direction of the move means nothing is overwritten before it's copied.
+        for(int jj = 0; jj < WINDOW; jj++) {
+            int j = dy > 0 ? jj : WINDOW - 1 - jj;
+            for(int ii = 0; ii < WINDOW; ii++) {
+                int i = dx > 0 ? ii : WINDOW - 1 - ii;
+                int oi = i + dx, oj = j + dy;
+                if(oi >= 0 && oi < WINDOW && oj >= 0 && oj < WINDOW) {
+                    memcpy(cache[j][i], cache[oj][oi], CHUNK_BYTES);
+                } else {
+                    load_chunk(cx + i, cy + j, cache[j][i]);
+                }
+            }
+        }
+    } else {
+        for(int j = 0; j < WINDOW; j++) {
+            for(int i = 0; i < WINDOW; i++) load_chunk(cx + i, cy + j, cache[j][i]);
         }
     }
     base_cx = cx;

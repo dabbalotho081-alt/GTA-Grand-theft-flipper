@@ -61,27 +61,34 @@ int32_t gtf_app(void* p) {
     Gui* gui = furi_record_open(RECORD_GUI);
     gui_add_view_port(gui, view_port, GuiLayerFullscreen);
 
+    // The game ticks at a steady 20 per second. Button presses are handled (and shown) straight
+    // away but don't add extra ticks, so the game doesn't speed up and slow down as you press.
     InputEvent event;
-    uint32_t last_tick = furi_get_tick();
+    uint32_t next_tick = furi_get_tick() + GTF_TICK_MS;
     while(game->running) {
+        int32_t until = (int32_t)(next_tick - furi_get_tick());
+        uint32_t wait = until > 0 ? (uint32_t)until : 0;
         // The music needs finer timing than the game for its slides and vibrato.
-        uint32_t wait = gtf_music_playing() ? GTF_MUSIC_MS : GTF_TICK_MS;
+        if(gtf_music_playing() && wait > GTF_MUSIC_MS) wait = GTF_MUSIC_MS;
         FuriStatus status = furi_message_queue_get(event_queue, &event, wait);
 
         furi_mutex_acquire(game->mutex, FuriWaitForever);
+        bool redraw = false;
         if(status == FuriStatusOk) {
             gtf_game_handle_input(game, &event);
+            redraw = true;
         }
         gtf_music_update();
-        bool ticked = false;
-        if(status == FuriStatusOk || furi_get_tick() - last_tick >= GTF_TICK_MS) {
+        int32_t late = (int32_t)(furi_get_tick() - next_tick);
+        if(late >= 0) {
             gtf_game_tick(game);
-            last_tick = furi_get_tick();
-            ticked = true;
+            // Catch up by at most a couple of ticks; after a long stall, just carry on.
+            next_tick = late > 2 * GTF_TICK_MS ? furi_get_tick() + GTF_TICK_MS : next_tick + GTF_TICK_MS;
+            redraw = true;
         }
         furi_mutex_release(game->mutex);
 
-        if(ticked) view_port_update(view_port);
+        if(redraw) view_port_update(view_port);
     }
 
     if(game->state == GameStateLoading) gtf_loading_end(game);
