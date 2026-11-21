@@ -1746,6 +1746,12 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* input) {
         gtf_loading_input(game, input);
         return;
     }
+    if(game->state == GameStateTitle && input->key == InputKeyOk &&
+       (input->type == InputTypePress || input->type == InputTypeShort)) {
+        // Short too: a tap that began on the loading screen still counts here.
+        to_menu(game);
+        return;
+    }
 
     if(input->type != InputTypePress && input->type != InputTypeRepeat) return;
     bool press = input->type == InputTypePress;

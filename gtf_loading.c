@@ -10,6 +10,7 @@
 #define LOGO_DROP_MS 350
 #define CAPTION_SLIDE_MS 250
 #define VIEW_BYTES (SCREEN_W * SCREEN_H / 8)
+#define SKIP_HINT_MS 2500
 
 // Two slides in RAM: the one on screen and the next one, read ahead from the SD card.
 static uint8_t* slide_buf[2];
@@ -105,10 +106,14 @@ void gtf_loading_input(GTFGame* game, InputEvent* input) {
             game->skip_held = true;
             game->skip_since = furi_get_tick();
         } else if(input->type == InputTypeRelease) {
+            // Let go too soon: say how skipping works, so a tap doesn't look like it did nothing.
+            if(game->skip_held) game->skip_hint_until = furi_get_tick() + SKIP_HINT_MS;
             game->skip_held = false;
         }
     } else if(input->key == InputKeyBack && input->type == InputTypeShort) {
         game->running = false;
+    } else if(input->type == InputTypePress) {
+        game->skip_hint_until = furi_get_tick() + SKIP_HINT_MS;
     }
 }
 
@@ -176,7 +181,7 @@ static void draw_caption(Canvas* canvas, const GTFSlide* s, uint32_t t) {
     canvas_draw_str(canvas, x + 3, 63, s->caption);
 }
 
-static void draw_skip(Canvas* canvas, GTFGame* game, uint32_t elapsed) {
+static void draw_skip(Canvas* canvas, GTFGame* game) {
     uint32_t now = furi_get_tick();
     if(game->skip_held) {
         uint32_t held = now - game->skip_since;
@@ -189,8 +194,17 @@ static void draw_skip(Canvas* canvas, GTFGame* game, uint32_t elapsed) {
         canvas_draw_str(canvas, 81, 8, "Skip");
         canvas_draw_frame(canvas, 100, 3, 25, 6);
         canvas_draw_box(canvas, 101, 4, (int)(held * 23 / SKIP_HOLD_MS), 4);
-    } else if(elapsed < 6000 || (elapsed / 500) % 8 == 0) {
-        // A reminder at the start, then a brief blink every few seconds.
+    } else if(now < game->skip_hint_until) {
+        // After a tap: spell it out in the middle of the screen.
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_rbox(canvas, 14, 18, 100, 28, 3);
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_rframe(canvas, 15, 19, 98, 26, 2);
+        canvas_set_font(canvas, FontPrimary);
+        canvas_draw_str_aligned(canvas, 64, 21, AlignCenter, AlignTop, "Hold OK for");
+        canvas_draw_str_aligned(canvas, 64, 32, AlignCenter, AlignTop, "3 sec to skip");
+        canvas_set_color(canvas, ColorBlack);
+    } else {
         canvas_set_color(canvas, ColorWhite);
         canvas_draw_rbox(canvas, 70, 0, 58, 11, 2);
         canvas_set_color(canvas, ColorBlack);
@@ -231,5 +245,5 @@ void gtf_loading_draw(Canvas* canvas, GTFGame* game) {
     } else {
         draw_caption(canvas, s, t);
     }
-    draw_skip(canvas, game, elapsed);
+    draw_skip(canvas, game);
 }

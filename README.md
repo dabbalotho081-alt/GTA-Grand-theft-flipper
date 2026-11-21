@@ -297,7 +297,8 @@ galloping bass intro, arpeggios, a pumping lead hook with a drum hit on every be
 and a riser, then the hook an octave higher. It is composed in `tools/gen_music.py`, which writes
 the note tables (`gtf_songs.h`) and the preview. It is also on the car radio.
 
-**Hold OK for 3 seconds to skip** (a bar fills up while you hold it). Back quits the app. Tips
+**Hold OK for 3 seconds to skip** (a bar fills up while you hold it; a quick tap pops up a
+reminder). Back quits the app. Tips
 are now on the title screen. The music can be turned off in Settings, and doesn't play in silent
 (stealth) mode; the slideshow still runs.
 
