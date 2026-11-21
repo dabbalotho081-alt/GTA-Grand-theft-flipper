@@ -10,6 +10,7 @@
 #include "gtf_rampage.h"
 #include "gtf_awards.h"
 #include "gtf_ubahn.h"
+#include "gtf_bribe.h"
 
 static uint32_t rand_seed = 42;
 
@@ -1483,6 +1484,7 @@ static void play_tick(GTFGame* game) {
     gtf_rampage_tick(game);
     gtf_awards_tick(game);
     gtf_ubahn_tick(game);
+    gtf_bribe_tick(game);
     gtf_extras_tick(game);
     update_particles(game);
     update_area_name(game);

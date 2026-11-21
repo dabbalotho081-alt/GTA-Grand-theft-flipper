@@ -278,6 +278,13 @@ but the helicopter can. Boats can't be bought or parked in a garage.
 - **Weather:** spells of rain come and go, and in December to February (by your Flipper's clock)
   it snows instead. Wet roads lower grip, so top speed and braking drop (snow more than rain).
 
+### Police bribes
+
+Ten districts (Mitte, Kreuzberg, Neukoelln, Friedrichshain, Prenzlauer Berg, Wedding,
+Schoeneberg, Charlottenburg, Lichtenberg and Treptow) have a star pickup on a street near the
+middle. Drive or walk over one with the cops after you and you lose a star; it's back two
+minutes later. Without stars you can't use one up.
+
 ### Car tuning
 
 Drive into a **Lack & Go** with stars or damage and you get the usual respray. Drive in with a

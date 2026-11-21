@@ -11,6 +11,7 @@
 #include "gtf_rampage.h"
 #include "gtf_awards.h"
 #include "gtf_ubahn.h"
+#include "gtf_bribe.h"
 
 _Static_assert(GTF_SPRITE_CAR_TYPES == GTF_CAR_TYPES, "regenerate sprites");
 
@@ -1809,6 +1810,19 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
         canvas_draw_line(canvas, sx + 2, sy - 2, sx + 2, sy + 2);
         canvas_draw_line(canvas, sx - 1, sy + 2, sx + 1, sy + 2);
         canvas_set_color(canvas, ColorBlack);
+    }
+
+    // Police bribes: a star in a box.
+    for(int i = 0; i < BRIBE_COUNT; i++) {
+        float bx, by;
+        if(!gtf_bribe_marker(game, i, &bx, &by)) continue;
+        int sx = (int)bx - cam_x, sy = (int)by - cam_y - (int)((game->tick / 5) % 2);
+        if(!on_screen(sx, sy, 8)) continue;
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_rbox(canvas, sx - 6, sy - 5, 13, 11, 2);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_rframe(canvas, sx - 6, sy - 5, 13, 11, 2);
+        draw_sprite(canvas, &spr_star, sx, sy);
     }
 
     // Rampage skulls.

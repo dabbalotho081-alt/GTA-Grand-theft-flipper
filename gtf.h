@@ -161,6 +161,7 @@ typedef struct {
 #define RADIO_OFF 0xFF
 #define RAMPAGE_COUNT 6
 #define UBAHN_STATIONS 10
+#define BRIBE_COUNT 10
 #define MAP_FILTER_COUNT (SHOP_TYPE_COUNT + 4) // all, each shop type, houses, U-Bahn, rampages
 
 typedef struct {
@@ -378,6 +379,8 @@ typedef struct {
     uint8_t awards_scroll;
     int16_t ubahn_x[UBAHN_STATIONS], ubahn_y[UBAHN_STATIONS]; // station entrances, found once you're near
     int8_t ubahn_inside; // station you're standing at, or -1
+    int16_t bribe_x[BRIBE_COUNT], bribe_y[BRIBE_COUNT]; // found once you're near
+    uint16_t bribe_timer[BRIBE_COUNT]; // ticks until a used bribe is back
     uint8_t ubahn_from, ubahn_sel;
     const char* ubahn_note;
     const char* cheat_note; // what the last cheat did
