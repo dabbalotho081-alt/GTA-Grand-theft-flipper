@@ -161,6 +161,7 @@ typedef struct {
 #define RADIO_OFF 0xFF
 #define RAMPAGE_COUNT 6
 #define UBAHN_STATIONS 10
+#define MAP_FILTER_COUNT (SHOP_TYPE_COUNT + 4) // all, each shop type, houses, U-Bahn, rampages
 
 typedef struct {
     int8_t active; // the rampage running, or -1

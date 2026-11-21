@@ -304,7 +304,8 @@ fail, the skull comes back after ten seconds.
 
 Ten stations have a **U** sign by the entrance: Hauptbahnhof, Alexanderplatz, Friedrichstrasse,
 Potsdamer Platz, Zoologischer Garten, Kottbusser Tor, Hermannplatz, Warschauer Strasse,
-Olympiastadion and Spandauer Zitadelle. Walk into one, pick a station and ride there for $20.
+Olympiastadion and Spandauer Zitadelle. Walk into one, pick a station and ride there for $20. The City Map shows every station (and
+rampage) on "All places" or on their own filters.
 The U-Bahn won't take you with cops on your tail, on an odd job or during a rampage.
 
 ### Awards

@@ -2180,7 +2180,7 @@ void gtf_game_handle_input(GTFGame* game, InputEvent* raw) {
             game->map_y += MAP_DY[dir];
             clamp_map(game);
         }
-        if(ok) game->map_filter = (uint8_t)((game->map_filter + 1) % (SHOP_TYPE_COUNT + 2));
+        if(ok) game->map_filter = (uint8_t)((game->map_filter + 1) % MAP_FILTER_COUNT);
         if(back) to_menu(game);
         return;
     case GameStatePlaying:

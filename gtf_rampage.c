@@ -62,6 +62,10 @@ bool gtf_rampage_marker(GTFGame* game, int i, float* x, float* y) {
     return spot(game, i, x, y);
 }
 
+const char* gtf_rampage_place(int i) {
+    return RAMPAGES[i].place;
+}
+
 uint32_t gtf_rampage_timer(GTFGame* game) {
     return game->rampage.active >= 0 ? game->rampage.timer : 0;
 }

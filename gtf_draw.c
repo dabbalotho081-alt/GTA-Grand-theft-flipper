@@ -84,6 +84,8 @@ const GTFSprite* gtf_car_sprite(uint8_t type, Direction dir) {
     return &out;
 }
 
+static const uint8_t SKULL[] = {0x3e, 0x7f, 0x49, 0x49, 0x7f, 0x36, 0x2a}; // 7x7
+
 static bool on_screen(int sx, int sy, int margin) {
     return sx > -margin && sx < SCREEN_W + margin && sy > -margin && sy < SCREEN_H + margin;
 }
@@ -1457,6 +1459,35 @@ static void draw_city_map(Canvas* canvas, GTFGame* game) {
         }
     }
 
+    // U-Bahn stations and rampages (Classic mode), on "All places" or their own filter.
+    bool ubahn = game->map_filter == 0 || game->map_filter == SHOP_TYPE_COUNT + 2;
+    bool rampages = game->map_filter == 0 || game->map_filter == SHOP_TYPE_COUNT + 3;
+    for(int i = 0; i < UBAHN_COUNT && ubahn && game->mode == ModeClassic; i++) {
+        float lx, ly;
+        gtf_place_xy(gtf_ubahn_name(i), &lx, &ly);
+        int x = (int)lx / scale - mx, y = (int)ly / scale - my + MAP_TOP;
+        if(x < 3 || x >= SCREEN_W - 3 || y < MAP_TOP + 3 || y >= SCREEN_H - 3) continue;
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_box(canvas, x - 3, y - 3, 7, 7);
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_line(canvas, x - 1, y - 2, x - 1, y + 1);
+        canvas_draw_line(canvas, x + 1, y - 2, x + 1, y + 1);
+        canvas_draw_dot(canvas, x, y + 1);
+        canvas_set_color(canvas, ColorBlack);
+    }
+    for(int i = 0; i < RAMPAGE_COUNT && rampages && game->mode == ModeClassic; i++) {
+        if(game->rampage.done & (1 << i)) continue;
+        float lx, ly;
+        gtf_place_xy(gtf_rampage_place(i), &lx, &ly);
+        int x = (int)lx / scale - mx, y = (int)ly / scale - my + MAP_TOP;
+        if(x < 4 || x >= SCREEN_W - 4 || y < MAP_TOP + 4 || y >= SCREEN_H - 4) continue;
+        canvas_set_color(canvas, ColorWhite);
+        canvas_draw_box(canvas, x - 4, y - 4, 9, 9);
+        canvas_set_color(canvas, ColorBlack);
+        canvas_draw_frame(canvas, x - 4, y - 4, 9, 9);
+        canvas_draw_xbm(canvas, x - 3, y - 3, 7, 7, SKULL);
+    }
+
     float tx, ty;
     if(gtf_story_target(game, &tx, &ty) && (game->tick / 4) % 2) {
         int x = (int)tx / scale - mx, y = (int)ty / scale - my + MAP_TOP;
@@ -1480,9 +1511,9 @@ static void draw_city_map(Canvas* canvas, GTFGame* game) {
     canvas_draw_box(canvas, 0, 0, SCREEN_W, MAP_TOP - 1);
     canvas_set_color(canvas, ColorWhite);
     canvas_set_font(canvas, FontSecondary);
-    static const char* const FILTERS[SHOP_TYPE_COUNT + 2] = {
+    static const char* const FILTERS[MAP_FILTER_COUNT] = {
         "All places", "Guns", "Food", "Respray", "Hospitals", "Police", "Safehouses",
-        "Estate agents", "Car dealers", "Houses"};
+        "Estate agents", "Car dealers", "Houses", "U-Bahn", "Rampages"};
     canvas_draw_str(canvas, 2, 8, "MAP:");
     int fx = 24;
     if(game->map_filter && game->map_filter <= SHOP_TYPE_COUNT) {
@@ -1781,7 +1812,6 @@ void gtf_game_draw(GTFGame* game, Canvas* canvas) {
     }
 
     // Rampage skulls.
-    static const uint8_t SKULL[] = {0x3e, 0x7f, 0x49, 0x49, 0x7f, 0x36, 0x2a};
     for(int i = 0; i < RAMPAGE_COUNT; i++) {
         float rx, ry;
         if(!gtf_rampage_marker(game, i, &rx, &ry)) continue;
