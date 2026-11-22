@@ -47,8 +47,9 @@ mouse.
 
 ## GPS
 
-Open the city map (M). Arrows move the cursor, Space and Shift zoom from the whole city down to
-single streets, and Q jumps between landmarks. Enter sets a waypoint (Enter on it again clears
+Open the city map (M). You're the white arrow, pointing the way you're heading; if you scroll
+away, an arrow at the edge points back to you. Arrows move the cursor, Space and Shift zoom from
+the whole city down to single streets, and Q jumps between landmarks and then back to you. Enter sets a waypoint (Enter on it again clears
 it). The route appears in purple on the radar and the map, with arrows on the road ahead, and a
 panel above the radar gives the next turn and the street name: "300 m, turn right onto
 Karl-Marx-Allee". Missions are routed in yellow by themselves; R on the map (or the pause menu)

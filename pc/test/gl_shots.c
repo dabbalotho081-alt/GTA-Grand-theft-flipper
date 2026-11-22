@@ -73,6 +73,16 @@ int main(int argc, char** argv) {
     if(!gl_load(load, log_msg)) return 1;
     gl_offscreen(W, H);
     game_init(1234);
+    if(argc > 1) {
+        // Just the map: drive a little, open it, then scroll away from yourself.
+        tap(KEY_ENTER); tap(KEY_DOWN); tap(KEY_DOWN); tap(KEY_ENTER); run(0.5f, 0);
+        drive_shot("Alexanderplatz", 15.5f, "m01_drive", KEY_UP, 1.5f);
+        tap(KEY_MAP); run(0.3f, 0); shot("m02_map_you");
+        tap(KEY_FIRE); run(0.2f, 0); shot("m03_map_zoomed");
+        run(1.2f, KEY_RIGHT | KEY_DOWN); shot("m04_map_scrolled");
+        tap(KEY_WEAPON); run(0.2f, 0); shot("m05_map_back_to_you");
+        return 0;
+    }
     run(2, 0); shot("g01_title");
     if(gl_failed) { puts("shader errors"); return 1; }
     tap(KEY_ENTER); tap(KEY_DOWN); tap(KEY_DOWN); tap(KEY_ENTER); run(1, 0);

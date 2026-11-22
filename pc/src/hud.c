@@ -35,6 +35,27 @@ static void panel(int x, int y, int w, int h) {
     blend_rect(x, y, w, h, C_DARK, 170);
 }
 
+// A navigation arrow: a pointed head with a notch at the back, pointing along angle a, with a
+// dark outline so it shows on any background.
+static void nav_arrow(float cx, float cy, float a, float size, uint32_t fill) {
+    for(int pass = 0; pass < 2; pass++) {
+        float k = pass ? size : size + 1.6f;
+        uint32_t c = pass ? fill : RGB(12, 12, 16);
+        float ca = m_cos(a), sa = m_sin(a);
+        V2 tip = {cx + ca * k, cy + sa * k};
+        V2 left = {cx + m_cos(a + 2.45f) * k * 0.85f, cy + m_sin(a + 2.45f) * k * 0.85f};
+        V2 right = {cx + m_cos(a - 2.45f) * k * 0.85f, cy + m_sin(a - 2.45f) * k * 0.85f};
+        V2 notch = {cx - ca * k * 0.3f, cy - sa * k * 0.3f};
+        V2 t1[3] = {tip, left, notch}, t2[3] = {tip, notch, right};
+        fill_poly(t1, 3, c, 256);
+        fill_poly(t2, 3, c, 256);
+    }
+}
+
+static float player_heading(void) {
+    return G.p.car >= 0 ? G.cars[G.p.car].a : G.p.a;
+}
+
 static void fmt_time(char* buf, int secs) {
     char* e = fmt_int(buf, secs / 60);
     *e++ = ':';
@@ -126,15 +147,8 @@ static void draw_radar(void) {
     }
     if(G.heli.active) radar_blip(G.heli.x, G.heli.y, C_BLUE, 4, false);
     if(G.has_target && G.mode == MODE_STORY) radar_blip(G.tx, G.ty, C_GOLD, 5, true);
-    // The player: an arrow pointing the way they face, relative to the camera.
-    float a = G.p.a - yaw - PI / 2;
-    if(G.p.car >= 0) a = G.cars[G.p.car].a - yaw - PI / 2;
-    V2 tri[3] = {
-        {RADAR_X + m_cos(a) * 5, RADAR_Y + m_sin(a) * 5},
-        {RADAR_X + m_cos(a + 2.5f) * 4, RADAR_Y + m_sin(a + 2.5f) * 4},
-        {RADAR_X + m_cos(a - 2.5f) * 4, RADAR_Y + m_sin(a - 2.5f) * 4},
-    };
-    fill_poly(tri, 3, C_WHITE, 256);
+    // The player: an arrow pointing the way you're heading, relative to the camera.
+    nav_arrow(RADAR_X, RADAR_Y, player_heading() - yaw - PI / 2, 6, C_WHITE);
     // North on the rim.
     float nx, ny;
     radar_xy(0, -1, &nx, &ny);
@@ -451,10 +465,30 @@ static void render_map(void) {
         fill_circle(lx, ly, 5, C_DARK, 256);
         fill_circle(lx, ly, 4, C_GOLD, 256);
     }
+    // You: a big arrow pointing the way you're heading, with a pulsing ring so it's easy to find.
+    // Scrolled away from yourself? An arrow at the edge points back to you.
     map_xy(G.p.x, G.p.y, &lx, &ly);
-    float pa = G.p.car >= 0 ? G.cars[G.p.car].a : G.p.a;
-    V2 me[3] = {{lx + m_cos(pa) * 7, ly + m_sin(pa) * 7}, {lx + m_cos(pa + 2.5f) * 5, ly + m_sin(pa + 2.5f) * 5}, {lx + m_cos(pa - 2.5f) * 5, ly + m_sin(pa - 2.5f) * 5}};
-    fill_poly(me, 3, C_DARK, 256);
+    float pa = player_heading();
+    if(lx > 10 && ly > 26 && lx < SW - 10 && ly < SH - 26) {
+        float pulse = m_sin(G.time * 4) * 0.5f + 0.5f;
+        fill_circle(lx, ly, 15 + pulse * 6, RGB(80, 170, 255), (int)(150 - pulse * 120));
+        fill_circle(lx, ly, 14, RGB(12, 12, 16), 200);
+        nav_arrow(lx, ly, pa, 11, C_WHITE);
+        // Dots ahead: the way you're going.
+        for(int i = 1; i <= 3; i++) {
+            float dx = lx + m_cos(pa) * (16 + i * 7), dy = ly + m_sin(pa) * (16 + i * 7);
+            fill_circle(dx, dy, 2.6f, RGB(12, 12, 16), 200);
+            fill_circle(dx, dy, 1.8f, C_WHITE, 256 - i * 50);
+        }
+    } else {
+        float dx = lx - SW / 2.0f, dy = ly - SH / 2.0f, a = m_atan2(dy, dx);
+        float kx = dx ? (SW / 2.0f - 18) / m_abs(dx) : 1e9f, ky = dy ? (SH / 2.0f - 34) / m_abs(dy) : 1e9f;
+        float k = kx < ky ? kx : ky;
+        float ex = SW / 2.0f + dx * k, ey = SH / 2.0f + dy * k;
+        fill_circle(ex, ey, 11, RGB(12, 12, 16), 200);
+        nav_arrow(ex, ey, a, 8, C_WHITE);
+        text_center(&font_small, (int)ex, (int)ey + (ey < SH / 2 ? 12 : -24), "You", C_WHITE);
+    }
     // The cursor, with the street and district under it.
     float ccx = SW / 2.0f, ccy = SH / 2.0f;
     fill_rect((int)ccx - 9, (int)ccy, 6, 1, C_DARK);
@@ -463,7 +497,7 @@ static void render_map(void) {
     fill_rect((int)ccx, (int)ccy + 4, 1, 6, C_DARK);
     panel(0, 0, SW, 18);
     text_shadow(&font_bold, 8, 2, "BERLIN", C_PINK);
-    text_shadow(&font_small, 64, 3, "Arrows: move   Space/Shift: zoom   Enter: set/clear GPS   Q: landmarks   R: mission GPS   M: back", C_WHITE);
+    text_shadow(&font_small, 64, 3, "Arrows: move  Space/Shift: zoom  Enter: GPS  Q: places/you  R: mission GPS  M: back", C_WHITE);
     char buf[96] = "";
     const char* street = "";
     int ctx = (int)(G.map_x / TILE), cty = (int)(G.map_y / TILE);

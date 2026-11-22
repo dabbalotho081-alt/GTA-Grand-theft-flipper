@@ -312,6 +312,7 @@ void game_frame(float dt, uint32_t keys) {
             return_state = S_PLAY;
             G.map_x = G.p.x;
             G.map_y = G.p.y;
+            G.map_pick = GTF_LANDMARK_COUNT;
             if(G.map_zoom < 3) G.map_zoom = 3;
             G.state = S_MAP;
             audio_engine(0);
@@ -336,6 +337,7 @@ void game_frame(float dt, uint32_t keys) {
                 return_state = S_PAUSE;
                 G.map_x = G.p.x;
                 G.map_y = G.p.y;
+                G.map_pick = GTF_LANDMARK_COUNT;
                 if(G.map_zoom < 3) G.map_zoom = 3;
                 G.state = S_MAP;
                 break;
@@ -368,11 +370,18 @@ void game_frame(float dt, uint32_t keys) {
         if((G.pressed & KEY_FIRE) && G.map_zoom < 4) G.map_zoom++;
         if((G.pressed & KEY_BRAKE) && G.map_zoom > 0) G.map_zoom--;
         if(G.pressed & KEY_WEAPON) {
-            G.map_pick = (G.map_pick + 1) % GTF_LANDMARK_COUNT;
-            G.map_x = PTX(gtf_landmarks[G.map_pick]) * TILE + TILE / 2.0f;
-            G.map_y = PTY(gtf_landmarks[G.map_pick]) * TILE + TILE / 2.0f;
+            // Q steps through the landmarks, and after the last one back to you.
+            G.map_pick = (G.map_pick + 1) % (GTF_LANDMARK_COUNT + 1);
+            if(G.map_pick == GTF_LANDMARK_COUNT) {
+                G.map_x = G.p.x;
+                G.map_y = G.p.y;
+                show_msg("You are here");
+            } else {
+                G.map_x = PTX(gtf_landmarks[G.map_pick]) * TILE + TILE / 2.0f;
+                G.map_y = PTY(gtf_landmarks[G.map_pick]) * TILE + TILE / 2.0f;
+                show_msg(gtf_landmarks[G.map_pick].name);
+            }
             if(G.map_zoom < 3) G.map_zoom = 3;
-            show_msg(gtf_landmarks[G.map_pick].name);
         }
         if(G.pressed & KEY_RADIO) {
             nav_set_auto(!nav_auto());
