@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>GTF Berlin</title>
+<style>
+  :root { --bg: #0c0c10; --fg: #f5f5f0; --pink: #ff46a0; --btn: rgba(255,255,255,.14); --btn-on: rgba(255,70,160,.55); }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font: 14px system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { image-rendering: pixelated; image-rendering: crisp-edges; background: #000; max-width: 100vw; max-height: 100vh; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(12,12,16,.82); cursor: pointer; text-align: center; padding: 16px; }
+  #start h1 { color: var(--pink); font-size: 56px; margin: 0; letter-spacing: 2px; }
+  #start p { margin: 6px 0; opacity: .85; }
+  #start b { color: #ffc83c; }
+  #touch { position: fixed; inset: 0; pointer-events: none; display: none; }
+  .t-on #touch { display: block; }
+  .b { position: absolute; pointer-events: auto; background: var(--btn); border: 2px solid rgba(255,255,255,.25);
+    border-radius: 50%; color: var(--fg); font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+  .b.on { background: var(--btn-on); }
+  #pad { position: absolute; left: 16px; bottom: 16px; width: 150px; height: 150px; pointer-events: auto; border-radius: 50%;
+    background: var(--btn); border: 2px solid rgba(255,255,255,.25); }
+  #knob { position: absolute; left: 50px; top: 50px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.35); }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="480" height="270"></canvas></div>
+<div id="touch">
+  <div id="pad"><div id="knob"></div></div>
+  <div class="b" data-k="16" style="right:20px;bottom:86px;width:68px;height:68px">FIRE</div>
+  <div class="b" data-k="32" style="right:96px;bottom:24px;width:60px;height:60px">E</div>
+  <div class="b" data-k="1024" style="right:20px;bottom:16px;width:60px;height:60px">BRAKE</div>
+  <div class="b" data-k="128" style="right:100px;bottom:100px;width:48px;height:48px">GUN</div>
+  <div class="b" data-k="256" style="right:20px;top:70px;width:44px;height:44px">R</div>
+  <div class="b" data-k="512" style="right:70px;top:16px;width:44px;height:44px">MAP</div>
+  <div class="b" data-k="64" style="right:16px;top:16px;width:44px;height:44px">||</div>
+  <div class="b" data-k="1" style="left:180px;bottom:100px;width:48px;height:48px">GAS</div>
+  <div class="b" data-k="2" style="left:180px;bottom:40px;width:48px;height:48px">REV</div>
+</div>
+<div id="start">
+  <h1>GTF</h1>
+  <p style="letter-spacing:4px">GRAND THEFT FLIPPER &middot; BERLIN</p>
+  <p style="margin-top:22px"><b>Click or tap to start</b> (sound on)</p>
+  <p>Arrows/WASD move &middot; Space shoot &middot; E get in/out &middot; Shift brake/run &middot; Q weapon &middot; R radio &middot; M map &middot; Esc pause &middot; double-click for fullscreen</p>
+</div>
+<script>
+"use strict";
+const WASM = "__WASM_BASE64__";
+const SW = 480, SH = 270, SAVE_KEY = "gtf-berlin-save";
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+const image = ctx.createImageData(SW, SH);
+let ex, mem, keys = 0, touchKeys = 0, padKeys = 0, started = false, audio = null;
+
+function fit() {
+  const s = Math.max(1, Math.min(innerWidth / SW, innerHeight / SH));
+  const k = s >= 2 ? Math.floor(s) : s; // whole-number scaling when there's room: crisp pixels
+  canvas.style.width = Math.floor(SW * k) + "px";
+  canvas.style.height = Math.floor(SH * k) + "px";
+}
+addEventListener("resize", fit); fit();
+
+function b64(s) { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function u8() { return new Uint8Array(ex.memory.buffer); }
+
+const env = {
+  plat_save(ptr, n) {
+    try { const d = u8().slice(ptr, ptr + n); let s = ""; for (const x of d) s += String.fromCharCode(x); localStorage.setItem(SAVE_KEY, btoa(s)); } catch (e) {}
+  },
+  plat_load(ptr, n) {
+    try { const s = localStorage.getItem(SAVE_KEY); if (!s) return 0; const d = b64(s); if (d.length !== n) return 0; u8().set(d, ptr); return n; } catch (e) { return 0; }
+  },
+};
+
+const KEYMAP = {
+  ArrowUp: 1, KeyW: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 4, KeyA: 4, ArrowRight: 8, KeyD: 8,
+  Space: 16, ControlLeft: 16, ControlRight: 16, Enter: 32, KeyE: 32, KeyF: 32, Escape: 64, KeyP: 64,
+  KeyQ: 128, Tab: 128, KeyR: 256, KeyM: 512, ShiftLeft: 1024, ShiftRight: 1024,
+};
+addEventListener("keydown", e => {
+  const k = KEYMAP[e.code];
+  if (k) { keys |= k; e.preventDefault(); }
+  if (!started && (e.code === "Enter" || e.code === "Space")) start();
+});
+addEventListener("keyup", e => { const k = KEYMAP[e.code]; if (k) { keys &= ~k; e.preventDefault(); } });
+addEventListener("blur", () => { keys = 0; });
+function toggleFull() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); }
+
+// Touch: a stick on the left, buttons on the right.
+const pad = document.getElementById("pad"), knob = document.getElementById("knob");
+let padId = null;
+function padMove(t) {
+  const r = pad.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let dx = t.clientX - cx, dy = t.clientY - cy; const d = Math.hypot(dx, dy), max = r.width / 2 - 20;
+  if (d > max) { dx *= max / d; dy *= max / d; }
+  knob.style.left = (50 + dx) + "px"; knob.style.top = (50 + dy) + "px";
+  let k = 0; const dz = 14;
+  if (dy < -dz) k |= 1; if (dy > dz) k |= 2; if (dx < -dz) k |= 4; if (dx > dz) k |= 8;
+  padKeys = k;
+}
+pad.addEventListener("touchstart", e => { padId = e.changedTouches[0].identifier; padMove(e.changedTouches[0]); e.preventDefault(); }, {passive: false});
+pad.addEventListener("touchmove", e => { for (const t of e.changedTouches) if (t.identifier === padId) padMove(t); e.preventDefault(); }, {passive: false});
+pad.addEventListener("touchend", e => { padId = null; padKeys = 0; knob.style.left = knob.style.top = "50px"; e.preventDefault(); }, {passive: false});
+for (const b of document.querySelectorAll(".b")) {
+  const k = +b.dataset.k;
+  const on = e => { touchKeys |= k; b.classList.add("on"); e.preventDefault(); };
+  const off = e => { touchKeys &= ~k; b.classList.remove("on"); e.preventDefault(); };
+  b.addEventListener("touchstart", on, {passive: false}); b.addEventListener("touchend", off, {passive: false});
+  b.addEventListener("touchcancel", off, {passive: false});
+}
+addEventListener("touchstart", () => { document.body.classList.add("t-on"); if (!started) start(); }, {once: true});
+
+function gamepadKeys() {
+  const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(g => g) : null;
+  if (!gp) return 0;
+  const p = i => gp.buttons[i] && gp.buttons[i].pressed; const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+  let k = 0;
+  if (p(12) || ay < -0.4 || p(7)) k |= 1; if (p(13) || ay > 0.4 || p(6)) k |= 2;
+  if (p(14) || ax < -0.4) k |= 4; if (p(15) || ax > 0.4) k |= 8;
+  if (p(0)) k |= 16; if (p(2)) k |= 32; if (p(9)) k |= 64; if (p(3)) k |= 128; if (p(5)) k |= 256; if (p(8)) k |= 512; if (p(1)) k |= 1024;
+  return k;
+}
+
+function startAudio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; audio = new AC();
+    const node = audio.createScriptProcessor(2048, 0, 1), rate = audio.sampleRate;
+    node.onaudioprocess = e => {
+      const out = e.outputBuffer.getChannelData(0), n = out.length;
+      ex.web_audio(n, rate);
+      const src = new Int16Array(ex.memory.buffer, ex.web_audio_buf(), n);
+      for (let i = 0; i < n; i++) out[i] = src[i] / 32768;
+    };
+    node.connect(audio.destination);
+  } catch (e) { console.warn("no audio", e); }
+}
+
+function start() {
+  if (started || !ex) return;
+  started = true;
+  document.getElementById("start").style.display = "none";
+  startAudio();
+}
+document.getElementById("start").addEventListener("click", start);
+canvas.addEventListener("dblclick", toggleFull);
+addEventListener("pagehide", () => ex && ex.web_save());
+document.addEventListener("visibilitychange", () => { if (document.hidden && ex) ex.web_save(); });
+
+let last = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = last ? Math.min((t - last) / 1000, 0.05) : 1 / 60; last = t;
+  const k = started ? (keys | touchKeys | padKeys | gamepadKeys()) : 0;
+  ex.web_frame(dt, k);
+  image.data.set(new Uint8Array(ex.memory.buffer, ex.web_pixels(), SW * SH * 4));
+  ctx.putImageData(image, 0, 0);
+}
+
+WebAssembly.instantiate(b64(WASM), {env}).then(r => {
+  ex = r.instance.exports;
+  ex.web_init((Math.random() * 4294967295) >>> 0);
+  requestAnimationFrame(frame);
+}).catch(e => { document.getElementById("start").innerHTML = "<h1>GTF</h1><p>Could not start: " + e + "</p>"; });
+</script>
+</body>
+</html>

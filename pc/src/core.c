@@ -1,0 +1,258 @@
+// Maths, strings and the Berlin map, with no C library.
+#include "game.h"
+
+// --- Maths ---------------------------------------------------------------------------------------------
+
+float m_sqrt(float x) {
+    return x > 0 ? __builtin_sqrtf(x) : 0;
+}
+
+float m_abs(float x) {
+    return x < 0 ? -x : x;
+}
+
+float m_clamp(float v, float lo, float hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+float m_wrap_angle(float a) {
+    if(a > 4 * PI || a < -4 * PI) a -= 2 * PI * (float)(long)(a / (2 * PI));
+    while(a > PI) a -= 2 * PI;
+    while(a < -PI) a += 2 * PI;
+    return a;
+}
+
+// sin on -pi..pi: a 7th-order odd polynomial, good to about 1e-4.
+float m_sin(float a) {
+    a = m_wrap_angle(a);
+    // Fold into -pi/2..pi/2.
+    if(a > PI / 2) a = PI - a;
+    if(a < -PI / 2) a = -PI - a;
+    float a2 = a * a;
+    return a * (1.0f - a2 * (1.0f / 6 - a2 * (1.0f / 120 - a2 / 5040)));
+}
+
+float m_cos(float a) {
+    return m_sin(a + PI / 2);
+}
+
+float m_atan2(float y, float x) {
+    if(x == 0 && y == 0) return 0;
+    float ax = m_abs(x), ay = m_abs(y);
+    float t = ax > ay ? ay / ax : ax / ay;
+    float t2 = t * t;
+    float r = ((-0.0464964749f * t2 + 0.15931422f) * t2 - 0.327622764f) * t2 * t + t;
+    if(ay > ax) r = PI / 2 - r;
+    if(x < 0) r = PI - r;
+    return y < 0 ? -r : r;
+}
+
+static uint32_t rng_state = 0x12345678;
+
+uint32_t rng(void) {
+    rng_state ^= rng_state << 13;
+    rng_state ^= rng_state >> 17;
+    rng_state ^= rng_state << 5;
+    return rng_state;
+}
+
+float rngf(void) {
+    return (rng() >> 8) * (1.0f / 16777216.0f);
+}
+
+int rng_range(int lo, int hi) {
+    return lo + (int)(rng() % (uint32_t)(hi - lo + 1));
+}
+
+void rng_seed(uint32_t s) {
+    rng_state = s ? s : 1;
+}
+
+// --- Memory and strings --------------------------------------------------------------------------------
+
+void mem_set(void* d, int v, size_t n) {
+    uint8_t* p = d;
+    while(n--) *p++ = (uint8_t)v;
+}
+
+void mem_copy(void* d, const void* s, size_t n) {
+    uint8_t* p = d;
+    const uint8_t* q = s;
+    while(n--) *p++ = *q++;
+}
+
+// The compiler may call these for struct copies and zeroing. Only the web build (no C library)
+// needs them; LLVM never turns the body of a function named memset into a call to memset.
+#ifdef GTF_FREESTANDING
+void* memset(void* d, int v, size_t n) {
+    mem_set(d, v, n);
+    return d;
+}
+
+void* memcpy(void* d, const void* s, size_t n) {
+    mem_copy(d, s, n);
+    return d;
+}
+#endif
+
+int str_len(const char* s) {
+    int n = 0;
+    while(s && s[n]) n++;
+    return n;
+}
+
+bool str_eq(const char* a, const char* b) {
+    while(*a && *a == *b) a++, b++;
+    return *a == *b;
+}
+
+char* str_cat(char* dst, const char* s) {
+    while(*dst) dst++;
+    while(*s) *dst++ = *s++;
+    *dst = 0;
+    return dst;
+}
+
+char* fmt_int(char* buf, long v) {
+    char tmp[24];
+    int n = 0;
+    bool neg = v < 0;
+    unsigned long u = neg ? (unsigned long)(-v) : (unsigned long)v;
+    do {
+        tmp[n++] = (char)('0' + u % 10);
+        u /= 10;
+    } while(u);
+    if(neg) *buf++ = '-';
+    while(n) *buf++ = tmp[--n];
+    *buf = 0;
+    return buf;
+}
+
+char* fmt_money(char* buf, long v) {
+    char digits[24];
+    fmt_int(digits, v < 0 ? -v : v);
+    int n = str_len(digits);
+    if(v < 0) *buf++ = '-';
+    *buf++ = '$';
+    for(int i = 0; i < n; i++) {
+        *buf++ = digits[i];
+        if((n - 1 - i) % 3 == 0 && i < n - 1) *buf++ = ',';
+    }
+    *buf = 0;
+    return buf;
+}
+
+// --- The Berlin map -------------------------------------------------------------------------------------
+// files/berlin.gtfmap: "GTFM", version, width, height, chunk size, then an offset per chunk and
+// one past the end, then each chunk as (run length, tile) byte pairs.
+
+extern const uint8_t asset_map[];
+extern const uint32_t asset_map_size;
+
+static uint8_t tiles[MAP_H][MAP_W];
+
+static uint32_t u32_at(const uint8_t* p) {
+    return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+bool map_load(void) {
+    const uint8_t* m = asset_map;
+    if(asset_map_size < 12 || m[0] != 'G' || m[1] != 'T' || m[2] != 'F' || m[3] != 'M') return false;
+    int w = m[6] | (m[7] << 8), h = m[8] | (m[9] << 8), chunk = m[10] | (m[11] << 8);
+    if(w != MAP_W || h != MAP_H || chunk != GTF_MAP_CHUNK) return false;
+    int cw = MAP_W / chunk, ch = MAP_H / chunk;
+    for(int cy = 0; cy < ch; cy++) {
+        for(int cx = 0; cx < cw; cx++) {
+            int k = cy * cw + cx;
+            uint32_t start = u32_at(m + 12 + 4 * k), end = u32_at(m + 12 + 4 * (k + 1));
+            int t = 0;
+            for(uint32_t i = start; i + 1 < end && t < chunk * chunk; i += 2) {
+                uint8_t run = m[i], value = m[i + 1] & 0x0F;
+                for(int r = 0; r < run && t < chunk * chunk; r++, t++) {
+                    tiles[cy * chunk + t / chunk][cx * chunk + t % chunk] = value;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+uint8_t map_tile(int tx, int ty) {
+    if(tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return T_WATER;
+    return tiles[ty][tx];
+}
+
+static uint32_t hash2(int x, int y) {
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+
+// Storeys: blocks of a few tiles share a height; the centre of Berlin is taller.
+int building_height(int tx, int ty) {
+    if(map_tile(tx, ty) != T_BUILDING) return 0;
+    int dx = tx - 830, dy = ty - 560; // about Alexanderplatz
+    int d = (int)m_sqrt((float)(dx * dx + dy * dy));
+    int base = d < 60 ? 3 : d < 160 ? 2 : 1;
+    uint32_t h = hash2(tx / 3, ty / 3);
+    int storeys = base + (int)(h % 3) + (h % 23 == 0 ? 2 : 0) - ((d > 300 && (h & 8)) ? 1 : 0);
+    return storeys < 1 ? 1 : storeys;
+}
+
+bool place_xy(const char* name, float* x, float* y) {
+    for(int i = 0; i < GTF_LANDMARK_COUNT; i++) {
+        if(str_eq(gtf_landmarks[i].name, name)) {
+            *x = gtf_landmarks[i].tx * TILE + TILE / 2.0f;
+            *y = gtf_landmarks[i].ty * TILE + TILE / 2.0f;
+            return true;
+        }
+    }
+    for(int i = 0; i < GTF_DISTRICT_COUNT; i++) {
+        if(str_eq(gtf_districts[i].name, name)) {
+            *x = gtf_districts[i].tx * TILE + TILE / 2.0f;
+            *y = gtf_districts[i].ty * TILE + TILE / 2.0f;
+            return true;
+        }
+    }
+    for(int i = 0; i < GTF_PIER_COUNT; i++) {
+        if(str_eq(gtf_piers[i].name, name)) {
+            *x = gtf_piers[i].tx * TILE + TILE / 2.0f;
+            *y = gtf_piers[i].ty * TILE + TILE / 2.0f;
+            return true;
+        }
+    }
+    return false;
+}
+
+const char* district_at(float x, float y) {
+    int tx = (int)x / TILE, ty = (int)y / TILE;
+    const char* best = NULL;
+    int best_d = 1 << 30;
+    for(int i = 0; i < GTF_DISTRICT_COUNT; i++) {
+        int dx = gtf_districts[i].tx - tx, dy = gtf_districts[i].ty - ty;
+        int d = dx * dx + dy * dy;
+        if(d < best_d) {
+            best_d = d;
+            best = gtf_districts[i].name;
+        }
+    }
+    return best;
+}
+
+// The centre of the nearest tile of one of the wanted types, searching outwards in rings.
+bool nearest_tile(float x, float y, int radius, uint8_t want_mask, float* ox, float* oy) {
+    int cx = (int)x / TILE, cy = (int)y / TILE;
+    for(int r = 0; r <= radius; r++) {
+        for(int dy = -r; dy <= r; dy++) {
+            for(int dx = -r; dx <= r; dx++) {
+                if(dx != -r && dx != r && dy != -r && dy != r) continue;
+                if(want_mask & TM(map_tile(cx + dx, cy + dy))) {
+                    *ox = (cx + dx) * TILE + TILE / 2.0f;
+                    *oy = (cy + dy) * TILE + TILE / 2.0f;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}

@@ -3,6 +3,10 @@
 A GTA 2-style top-down crime game for the Flipper Zero, set on a real map of all of Berlin,
 including BER airport.
 
+**New: GTF for PC.** A full-colour version for Windows and the web browser, using the same Berlin
+map, missions and radio, is in [`pc/`](pc/README.md). Download `pc/release/GTF.exe` or open
+`pc/release/gtf.html`.
+
 ![Map of Berlin used by the game](docs/berlin_map.png)
 
 ## The map

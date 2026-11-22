@@ -1,0 +1,306 @@
+// GTF for PC: a top-down crime game in Berlin, built for Windows and the web.
+// The engine has no C library dependency: the same code runs natively and in WebAssembly.
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "../../gtf_map_data.h"
+#include "../../gtf_cars.h"
+
+// --- Screen and world ------------------------------------------------------------------------
+
+#define SW 480
+#define SH 270
+#define TILE 16 // world units (pixels at 1x) per map tile
+#define MAP_W GTF_MAP_TILES_W
+#define MAP_H GTF_MAP_TILES_H
+#define WORLD_W (MAP_W * TILE)
+#define WORLD_H (MAP_H * TILE)
+
+enum { T_BUILDING, T_ROAD, T_STREET, T_FOOT, T_PARK, T_WATER, T_RUNWAY, T_APRON };
+
+// --- Platform interface --------------------------------------------------------------------------
+
+enum {
+    KEY_UP = 1 << 0,
+    KEY_DOWN = 1 << 1,
+    KEY_LEFT = 1 << 2,
+    KEY_RIGHT = 1 << 3,
+    KEY_FIRE = 1 << 4, // Space / Ctrl
+    KEY_ENTER = 1 << 5, // E / F / Enter: get in or out, confirm
+    KEY_BACK = 1 << 6, // Esc: pause / back
+    KEY_WEAPON = 1 << 7, // Q / Tab: next weapon
+    KEY_RADIO = 1 << 8, // R: next station
+    KEY_MAP = 1 << 9, // M: city map
+    KEY_BRAKE = 1 << 10, // Shift: handbrake / sprint
+};
+
+void game_init(uint32_t seed);
+void game_frame(float dt, uint32_t keys); // keys: KEY_* held this frame
+const uint32_t* game_pixels(void); // SW x SH, each pixel 0xAABBGGRR (RGBA bytes in memory)
+void game_audio(int16_t* out, int frames, int rate); // mono samples
+bool game_wants_quit(void);
+
+// Provided by each platform (in the browser, by JavaScript).
+#ifdef GTF_WEB
+#define PLAT_IMPORT(name) __attribute__((import_module("env"), import_name(name)))
+#else
+#define PLAT_IMPORT(name)
+#endif
+PLAT_IMPORT("plat_save") void plat_save(const void* data, int size);
+PLAT_IMPORT("plat_load") int plat_load(void* data, int size); // bytes read, 0 if none
+
+// --- Small helpers (no libc) -----------------------------------------------------------------------
+
+typedef struct {
+    float x, y;
+} V2;
+
+float m_sqrt(float x);
+float m_sin(float a);
+float m_cos(float a);
+float m_atan2(float y, float x);
+float m_abs(float x);
+float m_clamp(float v, float lo, float hi);
+float m_wrap_angle(float a); // to -pi..pi
+uint32_t rng(void);
+float rngf(void); // 0..1
+int rng_range(int lo, int hi); // inclusive
+void rng_seed(uint32_t s);
+void mem_set(void* d, int v, size_t n);
+void mem_copy(void* d, const void* s, size_t n);
+int str_len(const char* s);
+bool str_eq(const char* a, const char* b);
+char* fmt_int(char* buf, long v); // writes digits, returns end
+char* fmt_money(char* buf, long v); // "$12,345"
+char* str_cat(char* dst, const char* s); // appends, returns end
+
+#define PI 3.14159265f
+
+// --- Map -----------------------------------------------------------------------------------------------
+
+bool map_load(void);
+uint8_t map_tile(int tx, int ty);
+static inline uint8_t map_at(float x, float y) {
+    if(x < 0 || y < 0) return T_WATER;
+    return map_tile((int)x / TILE, (int)y / TILE);
+}
+static inline bool tile_drivable(uint8_t t) {
+    return t == T_ROAD || t == T_STREET || t == T_FOOT || t == T_RUNWAY || t == T_APRON;
+}
+static inline bool tile_walkable(uint8_t t) {
+    return tile_drivable(t) || t == T_PARK;
+}
+int building_height(int tx, int ty); // 0 for non-buildings, else 1..5 storeys
+bool place_xy(const char* name, float* x, float* y); // landmark or district centre
+const char* district_at(float x, float y);
+bool nearest_tile(float x, float y, int radius, uint8_t want_mask, float* ox, float* oy);
+#define TM(t) (1u << (t))
+
+// --- Entities --------------------------------------------------------------------------------------
+
+#define MAX_CARS 40
+#define MAX_PEDS 64
+#define MAX_BULLETS 48
+#define MAX_PARTS 160
+#define MAX_PICKUPS 40
+
+enum { W_FIST, W_PISTOL, W_SMG, W_SHOTGUN, W_ROCKET, W_COUNT };
+
+typedef struct {
+    bool active;
+    float x, y, a; // position, heading (radians)
+    float vx, vy, spin;
+    uint8_t model;
+    uint8_t color;
+    int16_t health; // 0..1000
+    float fire; // seconds until a burning car explodes, 0 if not burning
+    uint8_t driver; // DRIVER_*
+    bool police;
+    bool parked;
+    bool mission; // a car a mission put down: traffic leaves it alone
+    bool tank; // the army's tank: slow, tough, fires shells
+    uint8_t radio; // station + 1, 0 not tuned yet
+    // Traffic: heading for the centre of tile (gx, gy) going in grid direction dir.
+    int16_t gx, gy;
+    uint8_t dir;
+    float stuck, think;
+} Car;
+
+enum { DRIVER_NONE, DRIVER_AI, DRIVER_PLAYER, DRIVER_COP };
+
+enum { PED_CIVIL, PED_COP, PED_TARGET };
+enum { PS_WALK, PS_FLEE, PS_CHASE, PS_IDLE };
+
+typedef struct {
+    bool active;
+    float x, y, a;
+    uint8_t kind, state, look;
+    int16_t health;
+    float timer, shoot;
+    float anim;
+} Ped;
+
+typedef struct {
+    bool active;
+    float x, y, vx, vy, life;
+    uint8_t weapon;
+    bool from_player;
+} Bullet;
+
+enum { P_SMOKE, P_FIRE, P_SPARK, P_BLOOD, P_SCORCH, P_SKID, P_FLASH, P_WATER };
+
+typedef struct {
+    bool active;
+    uint8_t type;
+    float x, y, vx, vy, life, max;
+} Particle;
+
+enum { PU_WEAPON, PU_HEALTH, PU_ARMOR, PU_BRIBE, PU_PACKAGE };
+
+typedef struct {
+    bool active;
+    uint8_t type, value;
+    float x, y, respawn;
+} Pickup;
+
+typedef struct {
+    float x, y, a;
+    int health, armor;
+    long money;
+    int car; // index into cars, -1 on foot
+    uint8_t weapon;
+    uint16_t ammo[W_COUNT];
+    float fire_cd, anim, hurt;
+    int wanted; // 0..5
+    float wanted_cool; // seconds without being seen
+    float busted;
+} Player;
+
+typedef struct {
+    bool active;
+    float x, y, vx, vy, a, shoot;
+} Heli;
+
+// --- Game state --------------------------------------------------------------------------------------
+
+enum { S_TITLE, S_MENU, S_PLAY, S_PAUSE, S_MAP, S_BRIEF, S_PASSED, S_FAILED, S_WASTED, S_BUSTED, S_CONTROLS, S_END };
+enum { MODE_FREE, MODE_STORY };
+
+#define MISSION_STEPS 4
+
+typedef struct {
+    uint8_t type;
+    const char* place;
+    const char* text;
+    uint16_t time;
+    uint8_t wanted, need_car, value, hint, vehicle, health;
+} Step;
+
+typedef struct {
+    const char* title;
+    const char* start;
+    uint8_t steps;
+    uint16_t reward, cash;
+    uint8_t weapon, ammo, armor;
+    Step step[MISSION_STEPS];
+} Mission;
+
+typedef struct {
+    int state, mode;
+    float time;
+    uint32_t keys, pressed; // held, newly pressed this frame
+    Player p;
+    Car cars[MAX_CARS];
+    Ped peds[MAX_PEDS];
+    Bullet bullets[MAX_BULLETS];
+    Particle parts[MAX_PARTS];
+    Pickup pickups[MAX_PICKUPS];
+    Heli heli;
+    float cam_x, cam_y, shake;
+    // Messages.
+    char msg[64];
+    float msg_time;
+    char big[32]; // big centre text ("WASTED")
+    const char* area;
+    float area_time;
+    // Menus.
+    int sel;
+    bool quit;
+    // Story.
+    int mission, step, kills, page, saved;
+    int target_car;
+    float step_time; // seconds left, 0 for no limit
+    float tx, ty; // objective position
+    bool has_target;
+    Mission m;
+    char fail_reason[32];
+    // Radio.
+    int station; // -1 off
+    float radio_banner;
+    // Robbing shops.
+    int robbed; // tills robbed in total
+    float rob_hold; // seconds spent holding up the shop in front of you
+    int rob_shop; // which shop, -1 none
+    float shop_cool[GTF_SHOP_COUNT];
+    // Story targets that blew up or went down.
+    bool heli_down, tank_down;
+    // Stats for the session.
+    int peds_killed, cars_stolen, cops_killed;
+    // The city map screen.
+    float map_x, map_y;
+    float title_time;
+    float state_time; // seconds in the current state
+} Game;
+
+extern Game G;
+
+// --- Modules -----------------------------------------------------------------------------------------
+
+void render_world(void);
+void render_hud(void);
+void render_screen(void); // menus and overlays for the current state
+void hud_star(float cx, float cy, float r, uint32_t c);
+
+void world_reset(float x, float y);
+void world_update(float dt);
+int car_spawn(uint8_t model, float x, float y, float a, uint8_t driver);
+void car_damage(int i, int amount);
+int ped_spawn(uint8_t kind, float x, float y);
+bool car_is_boat(const Car* c);
+const char* weapon_name(int w);
+int nearest_pickup(uint8_t type, float x, float y);
+int nearest_shop(uint8_t type, float x, float y, float* sx, float* sy);
+void shop_xy(int i, float* x, float* y);
+void explode(float x, float y);
+void particle(uint8_t type, float x, float y, float vx, float vy, float life);
+void show_msg(const char* text);
+void set_wanted(int stars);
+void add_wanted(int stars);
+
+bool mission_load(int index, Mission* m);
+const char* briefing_page(int mission, int page, int* pages);
+int mission_count(void);
+void story_start(int index);
+void story_update(float dt);
+void story_ped_killed(Ped* p);
+void story_car_destroyed(int car);
+const char* story_objective(void);
+void story_continue(void); // from the briefing into the mission
+void save_game(void);
+
+void audio_init(void);
+void audio_radio(int station); // -1 off
+int audio_stations(void);
+const char* audio_station_name(int s);
+const char* audio_now_playing(int s);
+void audio_music(int song); // play one song (menus), -1 stop
+void sfx_shot(int weapon);
+void sfx_explosion(void);
+void sfx_hit(void);
+void sfx_pickup(void);
+void sfx_crash(float strength);
+void sfx_siren(bool on);
+void audio_engine(float speed); // engine hum while driving, 0 off

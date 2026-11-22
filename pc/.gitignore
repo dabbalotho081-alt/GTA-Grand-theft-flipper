@@ -1,0 +1,8 @@
+test/out/
+test/sim
+test/sim_dbg
+test/dbg
+test/dbg.c
+test/view
+test/missions
+test/survive
