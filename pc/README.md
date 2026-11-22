@@ -51,8 +51,10 @@ mouse.
 Every building in Berlin has its real shape and height from the city's official 3D building model
 (LoD2, measured from the air): real roofs, gables, towers, steps between taller and lower parts,
 and courtyards, sampled every 7 m or so. Buildings outside Berlin (in Brandenburg, round BER) use
-OpenStreetMap's roof shapes instead. Facade colours and materials and roof colours come from
-OpenStreetMap where it knows them. The rest
+OpenStreetMap's roof shapes instead. Roofs have their real colour, taken from Berlin's 2025 aerial
+photos: for each 14 m square, the middle colour of the photo pixels on its roof (so a car or a
+skylight doesn't change it). Facade colours and materials come from OpenStreetMap where it knows
+them (there is no open data of facade colours for the whole city). The rest
 are filled in from the kind of building: Gruenderzeit plaster with framed windows and cornices,
 brick, glass office towers that light up floor by floor at night, Plattenbau panels, warehouses,
 stone churches and public buildings. Houses get pitched tiled roofs and chimneys.
@@ -131,7 +133,8 @@ https://gdi.berlin.de/data/a_lod2/atom/0.atom, about 2 GB) into a folder, then:
 
 ```sh
 python3 tools/gen_lod2.py lod2_folder lod2.npy            # needs pyproj; about a minute
-python3 tools/gen_city.py Berlin.osm.pbf preview.png lod2.npy
+python3 tools/gen_ortho.py lod2.npy ortho_cache ortho.npy  # aerial photos for roof colours, 30 downloads
+python3 tools/gen_city.py Berlin.osm.pbf preview.png lod2.npy ortho.npy
 ```
 
 Tests run natively with gcc on Linux:
@@ -166,6 +169,8 @@ gcc -O2 -Isrc test/gl_shots.c platform/gl.c $SRC -o test/gl_shots -lEGL -lm && .
 
 Map data © OpenStreetMap contributors, available under the Open Database Licence (ODbL 1.0).
 Building shapes: 3D-Gebäudemodelle im Level of Detail 2 (LoD 2), Geoportal Berlin, under the
+Datenlizenz Deutschland – Zero – Version 2.0.
+Roof colours: Digitale farbige TrueOrthophotos Sommer 2025 (TrueDOP20RGBI), Geoportal Berlin, under the
 Datenlizenz Deutschland – Zero – Version 2.0.
 The text uses the DejaVu Sans fonts (Bitstream Vera licence). All music, missions, graphics and
 characters are original to GTF.

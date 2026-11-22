@@ -160,7 +160,8 @@ static uint8_t styles[MAP_H][MAP_W];
 static uint8_t roofs[MAP_H][MAP_W];
 static uint8_t props[MAP_H][MAP_W];
 static uint8_t names_rle[4 << 20];
-static uint8_t shapes[9 << 20]; // roof heights from Berlin's 3D model: 9 bytes per building tile
+static uint8_t shapes[10 << 20]; // per building tile: 9 roof heights (3D model), roof colour (photos)
+#define SHAPE_ENTRY 11
 static bool have_shapes;
 
 static uint32_t u32_at(const uint8_t* p) {
@@ -227,10 +228,9 @@ bool map_load(void) {
     return load_streets();
 }
 
-// The real roof over a building tile: 3x3 heights above the ground in metres, rows north to
-// south, columns west to east. False where the 3D model has nothing.
-bool roof_samples(int tx, int ty, float out[9]) {
-    if(!have_shapes || tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H || tiles[ty][tx] != T_BUILDING) return false;
+// A building tile's entry in shape.z (9 roof heights, then its roof colour), or NULL.
+static const uint8_t* shape_entry(int tx, int ty) {
+    if(!have_shapes || tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H || tiles[ty][tx] != T_BUILDING) return NULL;
     // A few chunks' worth of "where is each tile's entry", built on demand.
     enum { SLOTS = 12 };
     static int chunk_of[SLOTS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
@@ -250,15 +250,33 @@ bool roof_samples(int tx, int ty, float out[9]) {
         for(int t = 0; t < MAP_CHUNK * MAP_CHUNK; t++) {
             if(tiles[by + t / MAP_CHUNK][bx + t % MAP_CHUNK] == T_BUILDING) {
                 entry[slot][t] = at;
-                at += 9;
+                at += SHAPE_ENTRY;
             } else {
                 entry[slot][t] = 0;
             }
         }
     }
-    const uint8_t* p = shapes + entry[slot][(ty % MAP_CHUNK) * MAP_CHUNK + tx % MAP_CHUNK];
-    if(!p[4]) return false;
+    return shapes + entry[slot][(ty % MAP_CHUNK) * MAP_CHUNK + tx % MAP_CHUNK];
+}
+
+// The real roof over a building tile: 3x3 heights above the ground in metres, rows north to
+// south, columns west to east. False where the 3D model has nothing.
+bool roof_samples(int tx, int ty, float out[9]) {
+    const uint8_t* p = shape_entry(tx, ty);
+    if(!p || !p[4]) return false;
     for(int i = 0; i < 9; i++) out[i] = p[i] <= 200 ? p[i] * 0.5f : 100 + (p[i] - 200) * 3.0f;
+    return true;
+}
+
+// The real colour of a building tile's roof, from the aerial photos (0..1); false if unknown.
+bool roof_photo(int tx, int ty, float rgb[3]) {
+    const uint8_t* p = shape_entry(tx, ty);
+    if(!p) return false;
+    int v = p[9] | (p[10] << 8);
+    if(!v) return false;
+    rgb[0] = ((v >> 11) & 31) / 31.0f;
+    rgb[1] = ((v >> 5) & 63) / 63.0f;
+    rgb[2] = (v & 31) / 31.0f;
     return true;
 }
 

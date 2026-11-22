@@ -187,7 +187,17 @@ static Col facade_of(int tx, int ty, int* mat) {
     return col(c[0], c[1], c[2]);
 }
 
+// The roof's real colour as seen from the air where the photos have it; otherwise OSM's.
 static Col roof_colour(int tx, int ty) {
+    float rgb[3];
+    if(roof_photo(tx, ty, rgb)) {
+        // The photos are taken in bright sun through summer haze: take the light back out (a
+        // curve that turns a sunlit tile roof's photo colour into its paint) and the haze's grey.
+        for(int i = 0; i < 3; i++) rgb[i] *= m_sqrt(rgb[i]);
+        float l = (rgb[0] + rgb[1] + rgb[2]) / 3;
+        for(int i = 0; i < 3; i++) rgb[i] = m_clamp(l + (rgb[i] - l) * 1.35f, 0.03f, 0.9f);
+        return col(rgb[0], rgb[1], rgb[2]);
+    }
     const float* c = ROOF_COLOURS[tile_roof(tx, ty) & 15];
     return col(c[0], c[1], c[2]);
 }

@@ -109,6 +109,7 @@ float building_metres(int tx, int ty); // real height of the building on a tile,
 // roof = roof colour (bits 0-3) and shape (4-6, ROOF_*).
 uint8_t tile_style(int tx, int ty);
 bool roof_samples(int tx, int ty, float out[9]); // real roof heights (m), 3x3 north to south; false if none
+bool roof_photo(int tx, int ty, float rgb[3]); // real roof colour from the aerial photos; false if none
 uint8_t tile_roof(int tx, int ty);
 enum { FM_PLASTER, FM_BRICK, FM_GLASS, FM_PANEL, FM_INDUSTRIAL, FM_STONE };
 enum { ROOF_FLAT, ROOF_GABLED, ROOF_HIPPED, ROOF_PYRAMID, ROOF_DOME };
