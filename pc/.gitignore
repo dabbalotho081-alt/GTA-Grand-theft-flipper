@@ -6,3 +6,4 @@ test/dbg.c
 test/view
 test/missions
 test/survive
+test/gl_shots

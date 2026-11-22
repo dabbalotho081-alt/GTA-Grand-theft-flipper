@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Renders the game's fonts from DejaVu Sans into pc/src/font_data.h: 8-bit coverage per glyph
-for printable ASCII, in a small size for text and a bold large size for titles.
+for printable ASCII, in a small size for text and a bold large size for titles. Sizes are in
+HUD pixels, which are half a layout pixel (the HUD is drawn at twice its layout size).
 
 DejaVu fonts: Copyright (c) 2003 Bitstream, Inc. (Bitstream Vera), DejaVu changes are in the
 public domain. The Bitstream Vera license allows embedding and redistribution; see README.md.
@@ -10,9 +11,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONTS = [
-    ("small", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 10),
-    ("bold", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 11),
-    ("big", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 22),
+    ("small", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 20),
+    ("bold", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 22),
+    ("big", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 44),
 ]
 
 

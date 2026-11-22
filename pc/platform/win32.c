@@ -1,26 +1,30 @@
-// Windows: a window that scales the 480x270 picture up, waveOut sound, keyboard and Xbox
-// controller input, and a save file in %APPDATA%\GTF.
+// Windows: an OpenGL 3.3 window, waveOut sound, keyboard, mouse and Xbox controller input, and
+// a save file in %APPDATA%\GTF.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
 
 #include "../src/game.h"
+#include "gl.h"
 
 // --- Saving ------------------------------------------------------------------------------------------------
 
-static char save_path[MAX_PATH];
+static char save_path[MAX_PATH], log_path[MAX_PATH];
 
 static void find_save_path(void) {
     char dir[MAX_PATH];
     DWORD n = GetEnvironmentVariableA("APPDATA", dir, sizeof(dir));
     if(n == 0 || n > MAX_PATH - 20) {
         lstrcpyA(save_path, "gtf_save.dat");
+        lstrcpyA(log_path, "gtf_log.txt");
         return;
     }
     lstrcatA(dir, "\\GTF");
     CreateDirectoryA(dir, NULL);
     lstrcpyA(save_path, dir);
     lstrcatA(save_path, "\\save.dat");
+    lstrcpyA(log_path, dir);
+    lstrcatA(log_path, "\\log.txt");
 }
 
 void plat_save(const void* data, int size) {
@@ -129,8 +133,6 @@ static uint32_t pad_keys(void) {
 static uint32_t keys;
 static bool fullscreen;
 static WINDOWPLACEMENT saved_place = {sizeof(WINDOWPLACEMENT)};
-static uint32_t bgra[SH][SW];
-static BITMAPINFO bmi;
 
 static uint32_t key_bit(WPARAM vk) {
     switch(vk) {
@@ -187,30 +189,91 @@ static void toggle_fullscreen(HWND w) {
     }
 }
 
-static void present(HWND w) {
-    const uint32_t* src = game_pixels();
-    for(int i = 0; i < SW * SH; i++) {
-        uint32_t c = src[i];
-        (&bgra[0][0])[i] = ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
-    }
-    RECT r;
-    GetClientRect(w, &r);
-    int cw = r.right, ch = r.bottom;
-    // The biggest 16:9 picture that fits, black bars around it.
-    int dw = cw, dh = cw * SH / SW;
-    if(dh > ch) {
-        dh = ch;
-        dw = ch * SW / SH;
-    }
-    int dx = (cw - dw) / 2, dy = (ch - dh) / 2;
-    HDC dc = GetDC(w);
-    SetStretchBltMode(dc, COLORONCOLOR);
-    StretchDIBits(dc, dx, dy, dw, dh, 0, 0, SW, SH, bgra, &bmi, DIB_RGB_COLORS, SRCCOPY);
-    HBRUSH black = (HBRUSH)GetStockObject(BLACK_BRUSH);
-    RECT bars[4] = {{0, 0, cw, dy}, {0, dy + dh, cw, ch}, {0, dy, dx, dy + dh}, {dx + dw, dy, cw, dy + dh}};
-    for(int i = 0; i < 4; i++) FillRect(dc, &bars[i], black);
-    ReleaseDC(w, dc);
+// --- OpenGL ---------------------------------------------------------------------------------------------
+
+static HDC dc;
+static HMODULE opengl32;
+static bool captured; // the mouse steers: hidden and held in the window
+
+static void log_line(const char* msg) {
+    HANDLE f = CreateFileA(log_path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if(f == INVALID_HANDLE_VALUE) return;
+    DWORD w;
+    WriteFile(f, msg, (DWORD)lstrlenA(msg), &w, NULL);
+    WriteFile(f, "\r\n", 2, &w, NULL);
+    CloseHandle(f);
 }
+
+static void* gl_proc(const char* name) {
+    void* p = (void*)wglGetProcAddress(name);
+    if(p == NULL || p == (void*)1 || p == (void*)2 || p == (void*)3 || p == (void*)-1) {
+        p = (void*)GetProcAddress(opengl32, name);
+    }
+    return p;
+}
+
+#define WGL_CONTEXT_MAJOR_VERSION_ARB 0x2091
+#define WGL_CONTEXT_MINOR_VERSION_ARB 0x2092
+#define WGL_CONTEXT_PROFILE_MASK_ARB 0x9126
+#define WGL_CONTEXT_CORE_PROFILE_BIT_ARB 0x0001
+typedef HGLRC(WINAPI* CreateContextAttribsFn)(HDC, HGLRC, const int*);
+typedef BOOL(WINAPI* SwapIntervalFn)(int);
+
+static bool gl_start(HWND w) {
+    dc = GetDC(w);
+    PIXELFORMATDESCRIPTOR pfd = {0};
+    pfd.nSize = sizeof(pfd);
+    pfd.nVersion = 1;
+    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType = PFD_TYPE_RGBA;
+    pfd.cColorBits = 32;
+    pfd.cDepthBits = 24;
+    pfd.cStencilBits = 8;
+    int pf = ChoosePixelFormat(dc, &pfd);
+    if(!pf || !SetPixelFormat(dc, pf, &pfd)) return false;
+    HGLRC legacy = wglCreateContext(dc);
+    if(!legacy || !wglMakeCurrent(dc, legacy)) return false;
+    opengl32 = LoadLibraryA("opengl32.dll");
+    CreateContextAttribsFn create = (CreateContextAttribsFn)(void*)wglGetProcAddress("wglCreateContextAttribsARB");
+    if(create) {
+        const int attrs[] = {WGL_CONTEXT_MAJOR_VERSION_ARB, 3, WGL_CONTEXT_MINOR_VERSION_ARB, 3, WGL_CONTEXT_PROFILE_MASK_ARB,
+                             WGL_CONTEXT_CORE_PROFILE_BIT_ARB, 0};
+        HGLRC core = create(dc, NULL, attrs);
+        if(core) {
+            wglMakeCurrent(dc, core);
+            wglDeleteContext(legacy);
+        }
+    }
+    SwapIntervalFn swap = (SwapIntervalFn)(void*)wglGetProcAddress("wglSwapIntervalEXT");
+    if(swap) swap(1);
+    const char* (WINAPI * get_string)(unsigned) = (const char*(WINAPI*)(unsigned))gl_proc("glGetString");
+    if(get_string) {
+        const char* v = get_string(0x1F02); // GL_VERSION
+        const char* r = get_string(0x1F01); // GL_RENDERER
+        if(v) log_line(v);
+        if(r) log_line(r);
+    }
+    return gl_load(gl_proc, log_line);
+}
+
+static void capture_mouse(HWND w, bool on) {
+    if(on == captured) return;
+    captured = on;
+    if(on) {
+        RECT r;
+        GetClientRect(w, &r);
+        MapWindowPoints(w, NULL, (POINT*)&r, 2);
+        ClipCursor(&r);
+        while(ShowCursor(FALSE) >= 0) {
+        }
+    } else {
+        ClipCursor(NULL);
+        while(ShowCursor(TRUE) < 0) {
+        }
+    }
+}
+
+static uint32_t mouse_keys;
 
 static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch(msg) {
@@ -234,6 +297,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             toggle_fullscreen(w);
             return 0;
         }
+        if(wp == VK_ESCAPE) capture_mouse(w, false);
         keys |= key_bit(wp);
         return 0;
     case WM_KEYUP:
@@ -242,16 +306,40 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_KILLFOCUS:
         keys = 0;
+        mouse_keys = 0;
+        capture_mouse(w, false);
         return 0;
+    case WM_SIZE:
+        gl_resize(LOWORD(lp), HIWORD(lp));
+        if(captured) {
+            capture_mouse(w, false);
+            capture_mouse(w, true);
+        }
+        return 0;
+    case WM_LBUTTONDOWN:
+        if(!captured) capture_mouse(w, true);
+        else mouse_keys |= KEY_FIRE;
+        return 0;
+    case WM_LBUTTONUP:
+        mouse_keys &= ~KEY_FIRE;
+        return 0;
+    case WM_RBUTTONDOWN:
+        if(captured) mouse_keys |= KEY_BRAKE;
+        return 0;
+    case WM_RBUTTONUP:
+        mouse_keys &= ~KEY_BRAKE;
+        return 0;
+    case WM_INPUT: {
+        RAWINPUT raw;
+        UINT size = sizeof(raw);
+        if(GetRawInputData((HRAWINPUT)lp, RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) != (UINT)-1 &&
+           raw.header.dwType == RIM_TYPEMOUSE && captured) {
+            game_mouse((float)raw.data.mouse.lLastX);
+        }
+        break;
+    }
     case WM_ERASEBKGND:
         return 1;
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        BeginPaint(w, &ps);
-        EndPaint(w, &ps);
-        present(w);
-        return 0;
-    }
     }
     return DefWindowProcA(w, msg, wp, lp);
 }
@@ -263,6 +351,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     timeBeginPeriod(1);
 
     WNDCLASSA wc = {0};
+    wc.style = CS_OWNDC;
     wc.lpfnWndProc = wndproc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
@@ -270,22 +359,33 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     wc.lpszClassName = "GTFWindow";
     RegisterClassA(&wc);
 
-    // Three times the game's size, or as big as fits the screen.
-    int scale = 3;
+    // 1280 x 720, or smaller to fit the screen.
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
-    while(scale > 1 && (SW * scale > sw - 40 || SH * scale > sh - 80)) scale--;
-    RECT r = {0, 0, SW * scale, SH * scale};
+    int ww = 1280, wh = 720;
+    if(ww > sw - 40) {
+        ww = sw - 40;
+        wh = ww * 9 / 16;
+    }
+    if(wh > sh - 80) {
+        wh = sh - 80;
+        ww = wh * 16 / 9;
+    }
+    RECT r = {0, 0, ww, wh};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
     HWND w = CreateWindowA("GTFWindow", "GTF - Grand Theft Flipper: Berlin", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT,
                            CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
     ShowWindow(w, show);
 
-    bmi.bmiHeader.biSize = sizeof(bmi.bmiHeader);
-    bmi.bmiHeader.biWidth = SW;
-    bmi.bmiHeader.biHeight = -SH; // top-down
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
+    RECT cr;
+    GetClientRect(w, &cr);
+    if(!gl_start(w)) {
+        MessageBoxA(w, "GTF needs graphics drivers with OpenGL 3.3.\n\nPlease update your graphics drivers, or play the browser version (gtf.html).",
+                    "GTF", MB_ICONERROR);
+        return 1;
+    }
+    gl_resize(cr.right, cr.bottom);
+    RAWINPUTDEVICE rid = {0x01, 0x02, 0, w}; // the mouse
+    RegisterRawInputDevices(&rid, 1, sizeof(rid));
 
     LARGE_INTEGER freq, last, now;
     QueryPerformanceFrequency(&freq);
@@ -311,10 +411,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
             continue;
         }
         last = now;
-        uint32_t k = GetForegroundWindow() == w ? keys | pad_keys() : 0;
+        uint32_t k = GetForegroundWindow() == w ? keys | mouse_keys | pad_keys() : 0;
         game_frame((float)dt, k);
         sound_pump();
-        present(w);
+        SwapBuffers(dc);
         if(game_wants_quit() && IsWindow(w)) DestroyWindow(w);
     }
 done:

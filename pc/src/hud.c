@@ -1,5 +1,6 @@
 // The HUD over the city, and every menu and screen.
 #include "gfx.h"
+#include "render3d.h"
 
 #define C_WHITE RGB(245, 245, 240)
 #define C_GREY RGB(160, 160, 165)
@@ -33,32 +34,52 @@ static void fmt_time(char* buf, int secs) {
 #define RADAR_X (10 + RADAR_R)
 #define RADAR_Y (SH - 10 - RADAR_R)
 
+#define RADAR_TILES 1.5f // map tiles per layout pixel
+
+// Map offset (in tiles) to radar pixels, turned so that up is the way the camera looks.
+static void radar_xy(float dx, float dy, float* rx, float* ry) {
+    float yaw = render3d_yaw(), c = m_cos(yaw), s = m_sin(yaw);
+    float f = dx * c + dy * s, r = -dx * s + dy * c;
+    *rx = r / RADAR_TILES;
+    *ry = -f / RADAR_TILES;
+}
+
 static void radar_blip(float wx, float wy, uint32_t c, int size, bool clamp) {
-    float dx = (wx - G.p.x) / TILE, dy = (wy - G.p.y) / TILE;
-    float d = m_sqrt(dx * dx + dy * dy);
+    float rx, ry;
+    radar_xy((wx - G.p.x) / TILE, (wy - G.p.y) / TILE, &rx, &ry);
+    float d = m_sqrt(rx * rx + ry * ry);
     if(d > RADAR_R - 3) {
         if(!clamp) return;
-        dx *= (RADAR_R - 3) / d;
-        dy *= (RADAR_R - 3) / d;
+        rx *= (RADAR_R - 3) / d;
+        ry *= (RADAR_R - 3) / d;
     }
-    fill_rect(RADAR_X + (int)dx - size / 2 - 1, RADAR_Y + (int)dy - size / 2 - 1, size + 2, size + 2, C_DARK);
-    fill_rect(RADAR_X + (int)dx - size / 2, RADAR_Y + (int)dy - size / 2, size, size, c);
+    fill_circle(RADAR_X + rx, RADAR_Y + ry, size / 2.0f + 1, C_DARK, 256);
+    fill_circle(RADAR_X + rx, RADAR_Y + ry, size / 2.0f, c, 256);
 }
 
 static void draw_radar(void) {
-    int ptx = (int)G.p.x / TILE, pty = (int)G.p.y / TILE;
-    for(int y = -RADAR_R; y <= RADAR_R; y++) {
-        for(int x = -RADAR_R; x <= RADAR_R; x++) {
+    float yaw = render3d_yaw(), c = m_cos(yaw), s = m_sin(yaw);
+    int R = RADAR_R * UI_S, cx = RADAR_X * UI_S, cy = RADAR_Y * UI_S;
+    float step = RADAR_TILES / UI_S;
+    for(int y = -R; y <= R; y++) {
+        for(int x = -R; x <= R; x++) {
             int d2 = x * x + y * y;
-            if(d2 > RADAR_R * RADAR_R) continue;
-            uint32_t c = d2 > (RADAR_R - 2) * (RADAR_R - 2) ? RGB(20, 20, 24) : MINI[map_tile(ptx + x, pty + y) & 7];
-            px_blend(RADAR_X + x, RADAR_Y + y, c, 215);
+            if(d2 > R * R) continue;
+            uint32_t col;
+            if(d2 > (R - 4) * (R - 4)) {
+                col = RGB(15, 15, 18);
+            } else {
+                float f = -y * step, r = x * step;
+                float tx = G.p.x / TILE + f * c - r * s, ty = G.p.y / TILE + f * s + r * c;
+                col = MINI[map_tile((int)tx, (int)ty) & 7];
+            }
+            hpx_blend(cx + x, cy + y, col, 215);
         }
     }
     for(int i = 0; i < MAX_CARS; i++) {
-        const Car* c = &G.cars[i];
-        if(!c->active || i == G.p.car) continue;
-        if(c->driver == DRIVER_COP || c->tank) radar_blip(c->x, c->y, ((int)(G.time * 4) & 1) ? C_RED : C_BLUE, 3, false);
+        const Car* car = &G.cars[i];
+        if(!car->active || i == G.p.car) continue;
+        if(car->driver == DRIVER_COP || car->tank) radar_blip(car->x, car->y, ((int)(G.time * 4) & 1) ? C_RED : C_BLUE, 3, false);
     }
     for(int i = 0; i < MAX_PEDS; i++) {
         const Ped* p = &G.peds[i];
@@ -66,47 +87,56 @@ static void draw_radar(void) {
     }
     if(G.heli.active) radar_blip(G.heli.x, G.heli.y, C_BLUE, 4, false);
     if(G.has_target && G.mode == MODE_STORY) radar_blip(G.tx, G.ty, C_GOLD, 5, true);
-    // The player: an arrow pointing the way they face.
-    float a = G.p.a;
+    // The player: an arrow pointing the way they face, relative to the camera.
+    float a = G.p.a - yaw - PI / 2;
+    if(G.p.car >= 0) a = G.cars[G.p.car].a - yaw - PI / 2;
     V2 tri[3] = {
         {RADAR_X + m_cos(a) * 5, RADAR_Y + m_sin(a) * 5},
         {RADAR_X + m_cos(a + 2.5f) * 4, RADAR_Y + m_sin(a + 2.5f) * 4},
         {RADAR_X + m_cos(a - 2.5f) * 4, RADAR_Y + m_sin(a - 2.5f) * 4},
     };
     fill_poly(tri, 3, C_WHITE, 256);
-    text(&font_bold, RADAR_X - 3, RADAR_Y - RADAR_R + 2, "N", C_WHITE);
+    // North on the rim.
+    float nx, ny;
+    radar_xy(0, -1, &nx, &ny);
+    float nl = m_sqrt(nx * nx + ny * ny);
+    nx = nx / nl * (RADAR_R - 1);
+    ny = ny / nl * (RADAR_R - 1);
+    fill_circle(RADAR_X + nx, RADAR_Y + ny, 5, C_DARK, 256);
+    text(&font_small, (int)(RADAR_X + nx) - 3, (int)(RADAR_Y + ny) - 6, "N", C_WHITE);
 }
 
-// The objective in the world: a bouncing arrow over it, or an arrow at the screen edge.
+// The objective: a label over it on screen, or an arrow at the edge pointing the way.
 static void draw_objective_marker(void) {
     if(G.mode != MODE_STORY || !G.has_target) return;
-    float sx = G.tx - G.cam_x + SW / 2, sy = G.ty - G.cam_y + SH / 2;
-    if(sx > 8 && sy > 8 && sx < SW - 8 && sy < SH - 8) {
-        float r = 9 + m_sin(G.time * 5) * 2;
-        for(int k = 0; k < 24; k++) {
-            float a = k * PI / 12;
-            px_blend((int)(sx + m_cos(a) * r), (int)(sy + m_sin(a) * r), C_GOLD, 220);
-        }
-        float b = sy - 18 - m_abs(m_sin(G.time * 4)) * 5;
-        V2 tri[3] = {{sx, b + 7}, {sx - 5, b}, {sx + 5, b}};
-        fill_poly(tri, 3, C_GOLD, 256);
+    char buf[16];
+    float dist = m_sqrt((G.tx - G.p.x) * (G.tx - G.p.x) + (G.ty - G.p.y) * (G.ty - G.p.y)) / 3;
+    char* e = fmt_int(buf, (long)dist);
+    str_cat(e, "m");
+    float sx, sy;
+    bool front = render3d_project(G.tx, G.ty, ground_height(G.tx, G.ty) + 44, &sx, &sy);
+    if(front && sx > 12 && sy > 24 && sx < SW - 12 && sy < SH - 30) {
+        float b = sy - 4 - m_abs(m_sin(G.time * 4)) * 4;
+        V2 tri[3] = {{sx, b + 7}, {sx - 6, b - 1}, {sx + 6, b - 1}};
+        fill_poly(tri, 3, C_DARK, 200);
+        V2 tri2[3] = {{sx, b + 5}, {sx - 4.5f, b}, {sx + 4.5f, b}};
+        fill_poly(tri2, 3, C_GOLD, 256);
+        text_center(&font_small, (int)sx, (int)b - 14, buf, C_GOLD);
         return;
     }
-    float dx = sx - SW / 2, dy = sy - SH / 2, a = m_atan2(dy, dx);
-    // Where the line to it leaves the screen, pulled in a bit.
-    float kx = dx ? (SW / 2 - 16) / m_abs(dx) : 1e9f, ky = dy ? (SH / 2 - 16) / m_abs(dy) : 1e9f;
+    // Which way to turn: the angle from the camera's heading to the target.
+    float rel = m_atan2(G.ty - G.p.y, G.tx - G.p.x) - render3d_yaw();
+    float dx = m_sin(rel), dy = -m_cos(rel), a = m_atan2(dy, dx);
+    float kx = dx ? (SW / 2 - 22) / m_abs(dx) : 1e9f, ky = dy ? (SH / 2 - 30) / m_abs(dy) : 1e9f;
     float k = kx < ky ? kx : ky;
     float ex = SW / 2 + dx * k, ey = SH / 2 + dy * k;
     V2 tri[3] = {
-        {ex + m_cos(a) * 8, ey + m_sin(a) * 8},
-        {ex + m_cos(a + 2.4f) * 7, ey + m_sin(a + 2.4f) * 7},
-        {ex + m_cos(a - 2.4f) * 7, ey + m_sin(a - 2.4f) * 7},
+        {ex + m_cos(a) * 9, ey + m_sin(a) * 9},
+        {ex + m_cos(a + 2.4f) * 8, ey + m_sin(a + 2.4f) * 8},
+        {ex + m_cos(a - 2.4f) * 8, ey + m_sin(a - 2.4f) * 8},
     };
-    fill_poly(tri, 3, C_GOLD, 230);
-    char buf[16];
-    char* e = fmt_int(buf, (long)(m_sqrt((G.tx - G.p.x) * (G.tx - G.p.x) + (G.ty - G.p.y) * (G.ty - G.p.y)) / TILE * 4));
-    str_cat(e, "m");
-    text_shadow(&font_small, (int)ex - text_width(&font_small, buf) / 2, (int)ey + (ey < SH / 2 ? 9 : -22), buf, C_GOLD);
+    fill_poly(tri, 3, C_GOLD, 240);
+    text_center(&font_small, (int)ex, (int)ey + (ey < SH / 2 ? 10 : -22), buf, C_GOLD);
 }
 
 static void bar(int x, int y, int w, int value, uint32_t c) {
@@ -137,8 +167,8 @@ void render_hud(void) {
         float cx = SW - 14 - (4 - i) * 15, cy = 40;
         bool lit = i < G.p.wanted;
         bool flash = lit && G.p.wanted_cool > 5 && ((int)(G.time * 4) & 1);
-        hud_star(cx + 1, cy + 1, 6.5f, C_DARK);
-        hud_star(cx, cy, 6, lit && !flash ? C_GOLD : RGB(70, 70, 75));
+        draw_star(cx + 1, cy + 1, 6.5f, C_DARK);
+        draw_star(cx, cy, 6, lit && !flash ? C_GOLD : RGB(70, 70, 75));
     }
 
     // Mission timer.
@@ -221,7 +251,7 @@ void render_hud(void) {
 
 // --- City map --------------------------------------------------------------------------------------------
 
-#define MAP_SCALE 4
+#define MAP_SCALE 2
 #define MAPI_W (MAP_W / MAP_SCALE)
 #define MAPI_H (MAP_H / MAP_SCALE)
 static uint32_t map_img[MAPI_H][MAPI_W];
@@ -253,24 +283,29 @@ static void make_map(void) {
 
 static void render_map(void) {
     if(!map_ready) make_map();
-    int ox = (int)(G.map_x / TILE / MAP_SCALE) - SW / 2, oy = (int)(G.map_y / TILE / MAP_SCALE) - SH / 2;
-    for(int y = 0; y < SH; y++) {
+    // One map image pixel per HUD pixel; ox, oy in image pixels.
+    int ox = (int)(G.map_x / TILE / MAP_SCALE) - UW / 2, oy = (int)(G.map_y / TILE / MAP_SCALE) - UH / 2;
+    for(int y = 0; y < UH; y++) {
         int my = y + oy;
-        for(int x = 0; x < SW; x++) {
+        for(int x = 0; x < UW; x++) {
             int mx = x + ox;
             fb[y][x] = (mx >= 0 && my >= 0 && mx < MAPI_W && my < MAPI_H) ? map_img[my][mx] : RGB(52, 92, 150);
         }
     }
+    // From here on, positions are in layout pixels.
+    ox /= UI_S;
+    oy /= UI_S;
+    const int ls = MAP_SCALE * UI_S; // map tiles per layout pixel
     for(int i = 0; i < GTF_DISTRICT_COUNT; i++) {
-        int x = gtf_districts[i].tx / MAP_SCALE - ox, y = gtf_districts[i].ty / MAP_SCALE - oy;
+        int x = gtf_districts[i].tx / ls - ox, y = gtf_districts[i].ty / ls - oy;
         if(x < -60 || y < -10 || x > SW + 60 || y > SH + 10) continue;
         text_center(&font_small, x, y - 6, gtf_districts[i].name, RGB(40, 40, 50));
     }
     for(int i = 0; i < GTF_LANDMARK_COUNT; i++) {
-        int x = gtf_landmarks[i].tx / MAP_SCALE - ox, y = gtf_landmarks[i].ty / MAP_SCALE - oy;
+        int x = gtf_landmarks[i].tx / ls - ox, y = gtf_landmarks[i].ty / ls - oy;
         fill_rect(x - 1, y - 1, 3, 3, C_PINK);
     }
-    float scale = 1.0f / (TILE * MAP_SCALE);
+    float scale = 1.0f / (TILE * ls);
     if(G.mode == MODE_STORY && G.has_target) {
         int x = (int)(G.tx * scale) - ox, y = (int)(G.ty * scale) - oy;
         fill_circle(x, y, 5, C_DARK, 256);

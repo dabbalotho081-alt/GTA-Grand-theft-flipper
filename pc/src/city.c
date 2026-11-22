@@ -1,0 +1,340 @@
+// The city in 3D, built from the tile map in 32 x 32 tile chunks around the camera: roads with
+// markings, raised pavements, parks with trees, water between quay walls, street lamps, and
+// buildings with facades and roofs.
+#include "render3d.h"
+
+#define CH 32
+#define CHUNKS_X (MAP_W / CH)
+#define CHUNKS_Y (MAP_H / CH)
+#define CACHE 96
+#define BUILDS_PER_FRAME 3
+
+#define H_FOOT 0.6f
+#define H_PARK 0.45f
+#define H_WATER -2.2f
+#define H_BED -3.5f
+
+typedef struct {
+    int16_t cx, cy;
+    int mesh;
+    uint32_t used;
+} Chunk;
+
+static Chunk cache[CACHE];
+static uint32_t frame_no;
+
+static uint8_t tl(int tx, int ty) {
+    return map_tile(tx, ty);
+}
+
+static float tile_ground(uint8_t t) {
+    switch(t) {
+    case T_FOOT:
+    case T_BUILDING:
+        return H_FOOT;
+    case T_PARK:
+        return H_PARK;
+    case T_WATER:
+        return H_WATER;
+    default:
+        return 0;
+    }
+}
+
+float ground_height(float x, float y) {
+    return tile_ground(map_at(x, y));
+}
+
+float roof_height(int tx, int ty) {
+    int s = building_height(tx, ty);
+    return s ? 8.0f + s * 10.0f : 0;
+}
+
+static bool lane(uint8_t t) {
+    return t == T_ROAD || t == T_STREET;
+}
+
+// --- Palette --------------------------------------------------------------------------------------------
+
+static const Col FACADES[] = {
+    {0.86f, 0.80f, 0.66f, 1}, {0.82f, 0.66f, 0.42f, 1}, {0.74f, 0.74f, 0.72f, 1}, {0.82f, 0.60f, 0.52f, 1},
+    {0.90f, 0.89f, 0.85f, 1}, {0.62f, 0.33f, 0.26f, 1}, {0.62f, 0.68f, 0.58f, 1}, {0.66f, 0.66f, 0.62f, 1},
+    {0.55f, 0.60f, 0.66f, 1}, {0.78f, 0.72f, 0.60f, 1},
+};
+static const Col ROOFS[] = {
+    {0.30f, 0.30f, 0.32f, 1}, {0.55f, 0.28f, 0.20f, 1}, {0.50f, 0.52f, 0.55f, 1},
+    {0.24f, 0.24f, 0.25f, 1}, {0.36f, 0.45f, 0.30f, 1}, {0.45f, 0.42f, 0.40f, 1},
+};
+#define N_FACADES (int)(sizeof(FACADES) / sizeof(FACADES[0]))
+#define N_ROOFS (int)(sizeof(ROOFS) / sizeof(ROOFS[0]))
+
+static Col ground_col(uint8_t t, int tx, int ty) {
+    uint32_t h = hash_xy(tx, ty);
+    switch(t) {
+    case T_ROAD:
+        return col(0.30f, 0.30f, 0.32f);
+    case T_STREET:
+        return col(0.36f, 0.36f, 0.37f);
+    case T_FOOT:
+        return (h & 7) ? col(0.66f, 0.64f, 0.60f) : col(0.62f, 0.60f, 0.57f);
+    case T_PARK:
+        return col(0.42f, 0.58f, 0.28f);
+    case T_RUNWAY:
+        return col(0.33f, 0.33f, 0.34f);
+    case T_APRON:
+        return col(0.48f, 0.48f, 0.47f);
+    case T_WATER:
+        return col(0.2f, 0.35f, 0.4f);
+    default:
+        return col(0.5f, 0.5f, 0.5f);
+    }
+}
+
+static int ground_mat(uint8_t t) {
+    switch(t) {
+    case T_FOOT:
+        return MAT_PAVING;
+    case T_PARK:
+        return MAT_GRASS;
+    case T_WATER:
+        return MAT_WATER;
+    default:
+        return MAT_ASPHALT;
+    }
+}
+
+static Col shade_col(Col c) {
+    return col(c.r * 0.7f, c.g * 0.7f, c.b * 0.7f);
+}
+
+// --- Pieces ---------------------------------------------------------------------------------------------------
+
+static void tree(float x, float z, float base, uint32_t h) {
+    float s = 0.8f + (h % 100) / 200.0f;
+    mb_box(v3(x - 0.6f, base, z - 0.6f), v3(x + 0.6f, base + 7 * s, z + 0.6f), col(0.36f, 0.27f, 0.2f), MAT_PLAIN);
+    static const Col LEAVES[] = {{0.26f, 0.46f, 0.20f, 1}, {0.32f, 0.52f, 0.22f, 1}, {0.22f, 0.40f, 0.22f, 1}, {0.55f, 0.50f, 0.18f, 1}};
+    Col c = LEAVES[(h >> 8) % ((h >> 4) % 9 == 0 ? 4 : 3)];
+    mb_sphere(v3(x, base + 10 * s, z), 5.5f * s, 3, 6, c, MAT_LEAVES);
+    mb_sphere(v3(x + 2 * s, base + 13 * s, z - 1.5f * s), 3.8f * s, 3, 5, c, MAT_LEAVES);
+}
+
+static void lamp(float x, float z, float dx, float dz) {
+    mb_cylinder(v3(x, H_FOOT, z), 0.35f, 0.25f, 15, 5, col(0.18f, 0.2f, 0.2f), MAT_PLAIN, false);
+    mb_box(v3(x + dx * 2 - 0.5f, 14.6f, z + dz * 2 - 0.5f), v3(x + dx * 2 + 0.5f, 15.4f, z + dz * 2 + 0.5f), col(0.18f, 0.2f, 0.2f), MAT_PLAIN);
+    mb_box(v3(x + dx * 3 - 0.9f, 14.2f, z + dz * 3 - 0.9f), v3(x + dx * 3 + 0.9f, 14.8f, z + dz * 3 + 0.9f), col(1.0f, 0.82f, 0.55f), MAT_LIGHT);
+}
+
+// A vertical wall on the edge between two tiles, from y0 up to y1. The edge runs from (ax, az) to
+// (bx, bz); n points away from the solid side.
+static void wall(float ax, float az, float bx, float bz, float y0, float y1, V3 n, Col c, int mat) {
+    mb_quad(v3(ax, y0, az), v3(bx, y0, bz), v3(bx, y1, bz), v3(ax, y1, az), n, c, mat);
+}
+
+static const int8_t NX[4] = {0, 1, 0, -1}, NZ[4] = {-1, 0, 1, 0};
+
+// The heights either side of each edge decide whether there's a kerb, a quay wall or a facade.
+static float top_at(int tx, int ty) {
+    uint8_t t = tl(tx, ty);
+    return t == T_BUILDING ? roof_height(tx, ty) : tile_ground(t);
+}
+
+static void edge_walls(int tx, int ty) {
+    uint8_t t = tl(tx, ty);
+    float h = top_at(tx, ty);
+    float x0 = tx * TILE, z0 = ty * TILE, x1 = x0 + TILE, z1 = z0 + TILE;
+    for(int d = 0; d < 4; d++) {
+        int nx = tx + NX[d], ny = ty + NZ[d];
+        uint8_t nt = tl(nx, ny);
+        float nh = top_at(nx, ny);
+        // Buildings draw their own walls; water draws none (the bank does).
+        if(nh >= h || t == T_WATER) continue;
+        float lo = nh < H_WATER ? H_BED : nh;
+        Col c;
+        int mat;
+        if(t == T_BUILDING) {
+            uint32_t hh = hash_xy(tx / 3, ty / 3);
+            c = FACADES[hh % N_FACADES];
+            mat = (hh % 17 == 0) ? MAT_CONCRETE : MAT_FACADE;
+            lo = nt == T_WATER ? H_BED : nh;
+        } else if(nt == T_WATER) {
+            c = col(0.42f, 0.40f, 0.36f);
+            mat = MAT_CONCRETE;
+            lo = H_BED;
+        } else {
+            c = col(0.7f, 0.69f, 0.66f); // kerb
+            mat = MAT_PLAIN;
+        }
+        V3 n = v3(NX[d], 0, NZ[d]);
+        switch(d) {
+        case 0:
+            wall(x1, z0, x0, z0, lo, h, n, c, mat);
+            break;
+        case 1:
+            wall(x1, z1, x1, z0, lo, h, n, c, mat);
+            break;
+        case 2:
+            wall(x0, z1, x1, z1, lo, h, n, c, mat);
+            break;
+        case 3:
+            wall(x0, z0, x0, z1, lo, h, n, c, mat);
+            break;
+        }
+    }
+}
+
+static void markings(int tx, int ty) {
+    float sx = tx * TILE, sz = ty * TILE, y = 0.04f;
+    Col paint = col(0.92f, 0.92f, 0.86f);
+    bool horiz = lane(tl(tx - 1, ty)) && lane(tl(tx + 1, ty));
+    bool vert = lane(tl(tx, ty - 1)) && lane(tl(tx, ty + 1));
+    if(horiz && !vert && tl(tx, ty + 1) == T_ROAD && tl(tx, ty - 1) != T_ROAD) {
+        mb_flat(sx + 7, y, sz + TILE, 0.6f, 0, 8, paint, MAT_PLAIN); // a dashed centre line
+    } else if(vert && !horiz && tl(tx + 1, ty) == T_ROAD && tl(tx - 1, ty) != T_ROAD) {
+        mb_flat(sx + TILE, y, sz + 7, 0.6f, PI / 2, 8, paint, MAT_PLAIN);
+    } else if(horiz && vert && !lane(tl(tx - 1, ty - 1))) {
+        for(int i = 0; i < 5; i++) mb_flat(sx + 2 + i * 3, y, sz + 4, 1.6f, PI / 2, 6, paint, MAT_PLAIN); // zebra
+    }
+}
+
+static void build_chunk(int cx, int cy) {
+    int tx0 = cx * CH, ty0 = cy * CH;
+    // Ground: runs of the same tile along each row become one quad.
+    for(int ty = ty0; ty < ty0 + CH; ty++) {
+        int tx = tx0;
+        while(tx < tx0 + CH) {
+            uint8_t t = tl(tx, ty);
+            int run = 1;
+            if(t != T_FOOT && t != T_PARK) {
+                while(tx + run < tx0 + CH && tl(tx + run, ty) == t) run++;
+            }
+            if(t != T_BUILDING) {
+                float y = tile_ground(t);
+                float x0 = tx * TILE, x1 = (tx + run) * TILE, z0 = ty * TILE, z1 = z0 + TILE;
+                mb_quad(v3(x0, y, z0), v3(x0, y, z1), v3(x1, y, z1), v3(x1, y, z0), v3(0, 1, 0), ground_col(t, tx, ty), ground_mat(t));
+                if(t == T_WATER) {
+                    mb_quad(v3(x0, H_BED, z0), v3(x0, H_BED, z1), v3(x1, H_BED, z1), v3(x1, H_BED, z0), v3(0, 1, 0), col(0.1f, 0.12f, 0.1f), MAT_PLAIN);
+                }
+            }
+            tx += run;
+        }
+    }
+    for(int ty = ty0; ty < ty0 + CH; ty++) {
+        for(int tx = tx0; tx < tx0 + CH; tx++) {
+            uint8_t t = tl(tx, ty);
+            uint32_t h = hash_xy(tx * 3 + 11, ty * 7 + 5);
+            edge_walls(tx, ty);
+            float x = tx * TILE + TILE / 2.0f, z = ty * TILE + TILE / 2.0f;
+            if(t == T_BUILDING) {
+                float rh = roof_height(tx, ty);
+                uint32_t bh = hash_xy(tx / 3, ty / 3);
+                Col roof = ROOFS[(bh >> 5) % N_ROOFS];
+                mb_quad(v3(tx * TILE, rh, ty * TILE), v3(tx * TILE, rh, ty * TILE + TILE), v3(tx * TILE + TILE, rh, ty * TILE + TILE),
+                        v3(tx * TILE + TILE, rh, ty * TILE), v3(0, 1, 0), roof, MAT_ROOF);
+                // Roof clutter on tiles inside a block: stair houses, vents and water tanks.
+                bool inner = top_at(tx - 1, ty) == rh && top_at(tx + 1, ty) == rh && top_at(tx, ty - 1) == rh && top_at(tx, ty + 1) == rh;
+                if(inner && h % 9 == 0) {
+                    mb_box(v3(x - 4, rh, z - 3), v3(x + 3, rh + 5, z + 4), col(0.62f, 0.6f, 0.56f), MAT_CONCRETE);
+                } else if(inner && h % 9 == 1) {
+                    mb_box(v3(x - 2, rh, z - 2), v3(x + 2, rh + 2.5f, z + 2), col(0.55f, 0.56f, 0.58f), MAT_PLAIN);
+                    mb_box(v3(x + 3, rh, z + 1), v3(x + 5, rh + 1.5f, z + 4), col(0.5f, 0.5f, 0.52f), MAT_PLAIN);
+                } else if(inner && h % 23 == 2) {
+                    mb_cylinder(v3(x, rh, z), 3, 3, 6, 7, col(0.45f, 0.35f, 0.25f), MAT_PLAIN, true);
+                }
+                // A parapet where the roof meets a lower neighbour.
+                for(int d = 0; d < 4; d++) {
+                    if(top_at(tx + NX[d], ty + NZ[d]) >= rh) continue;
+                    float ex = x + NX[d] * (TILE / 2.0f - 0.4f), ez = z + NZ[d] * (TILE / 2.0f - 0.4f);
+                    float hx = NX[d] ? 0.4f : TILE / 2.0f, hz = NZ[d] ? 0.4f : TILE / 2.0f;
+                    mb_box(v3(ex - hx, rh, ez - hz), v3(ex + hx, rh + 1.2f, ez + hz), shade_col(roof), MAT_PLAIN);
+                }
+            } else if(t == T_ROAD) {
+                markings(tx, ty);
+            } else if(t == T_PARK && h % 4 == 0) {
+                tree(tx * TILE + 3 + (h >> 4) % 10, ty * TILE + 3 + (h >> 9) % 10, H_PARK, h);
+            } else if(t == T_FOOT) {
+                // Street trees and lamps along the kerb.
+                for(int d = 0; d < 4; d++) {
+                    if(!lane(tl(tx + NX[d], ty + NZ[d]))) continue;
+                    float kx = x + NX[d] * 5.0f, kz = z + NZ[d] * 5.0f;
+                    if((tx * 7 + ty * 13) % 5 == 0 && h % 3 != 0) tree(kx, kz, H_FOOT, h);
+                    else if((tx * 3 + ty * 5) % 7 == 0) lamp(kx, kz, NX[d], NZ[d]);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+// --- The cache of built chunks ------------------------------------------------------------------------------
+
+void city_reset(void) {
+    for(int i = 0; i < CACHE; i++) {
+        if(cache[i].used && cache[i].mesh >= 0) gpu_mesh_free(cache[i].mesh);
+        cache[i].used = 0;
+        cache[i].mesh = -1;
+        cache[i].cx = cache[i].cy = -1;
+    }
+}
+
+static Chunk* find(int cx, int cy) {
+    for(int i = 0; i < CACHE; i++) {
+        if(cache[i].used && cache[i].cx == cx && cache[i].cy == cy) return &cache[i];
+    }
+    return NULL;
+}
+
+static Chunk* build(int cx, int cy) {
+    Chunk* slot = NULL;
+    uint32_t oldest = 0xFFFFFFFFu;
+    for(int i = 0; i < CACHE; i++) {
+        if(!cache[i].used) {
+            slot = &cache[i];
+            break;
+        }
+        if(cache[i].used < oldest) {
+            oldest = cache[i].used;
+            slot = &cache[i];
+        }
+    }
+    mb_begin();
+    build_chunk(cx, cy);
+    int reuse = slot->used ? slot->mesh : -1;
+    slot->mesh = mb_upload(reuse);
+    slot->cx = (int16_t)cx;
+    slot->cy = (int16_t)cy;
+    slot->used = frame_no;
+    return slot;
+}
+
+void city_draw(V3 eye, V3 fwd, float dist) {
+    frame_no++;
+    static const float IDENT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    static const float WHITE[4] = {1, 1, 1, 1};
+    float span = CH * TILE;
+    int r = (int)(dist / span) + 1;
+    int ccx = (int)(eye.x / span), ccy = (int)(eye.z / span);
+    int builds = 0;
+    // Nearest first, so the ground under the camera is always there.
+    for(int ring = 0; ring <= r; ring++) {
+        for(int dy = -ring; dy <= ring; dy++) {
+            for(int dx = -ring; dx <= ring; dx++) {
+                if(dx != -ring && dx != ring && dy != -ring && dy != ring) continue;
+                int cx = ccx + dx, cy = ccy + dy;
+                if(cx < 0 || cy < 0 || cx >= CHUNKS_X || cy >= CHUNKS_Y) continue;
+                float mx = (cx + 0.5f) * span - eye.x, mz = (cy + 0.5f) * span - eye.z;
+                float d = m_sqrt(mx * mx + mz * mz);
+                if(d > dist + span * 0.71f) continue;
+                // Behind the camera and not close: skip.
+                if(d > span && (mx * fwd.x + mz * fwd.z) / d < -0.55f) continue;
+                Chunk* c = find(cx, cy);
+                if(!c) {
+                    if(builds >= BUILDS_PER_FRAME && ring > 1) continue;
+                    c = build(cx, cy);
+                    builds++;
+                }
+                c->used = frame_no;
+                if(c->mesh >= 0) gpu_draw(c->mesh, IDENT, WHITE, DRAW_OPAQUE);
+            }
+        }
+    }
+}

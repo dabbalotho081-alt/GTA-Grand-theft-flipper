@@ -1,5 +1,6 @@
 // The game loop and its screens: title, menu, briefing, play, pause, map and the rest.
-#include "game.h"
+#include "gfx.h"
+#include "render3d.h"
 
 Game G;
 
@@ -203,6 +204,10 @@ void game_init(uint32_t seed) {
     start_attract();
 }
 
+void game_mouse(float dx) {
+    if(G.state == S_PLAY) G.mouse_dx += dx;
+}
+
 bool game_wants_quit(void) {
     return G.quit;
 }
@@ -399,7 +404,9 @@ void game_frame(float dt, uint32_t keys) {
         break;
     }
 
-    render_world();
+    render3d_frame();
+    ui_clear();
     if(G.state == S_PLAY || G.state == S_PAUSE || G.state == S_WASTED || G.state == S_BUSTED) render_hud();
     render_screen();
+    gpu_end(&fb[0][0], UW, UH);
 }

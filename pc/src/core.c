@@ -182,7 +182,7 @@ uint8_t map_tile(int tx, int ty) {
     return tiles[ty][tx];
 }
 
-static uint32_t hash2(int x, int y) {
+uint32_t hash_xy(int x, int y) {
     uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
     h = (h ^ (h >> 13)) * 1274126177u;
     return h ^ (h >> 16);
@@ -194,7 +194,7 @@ int building_height(int tx, int ty) {
     int dx = tx - 830, dy = ty - 560; // about Alexanderplatz
     int d = (int)m_sqrt((float)(dx * dx + dy * dy));
     int base = d < 60 ? 3 : d < 160 ? 2 : 1;
-    uint32_t h = hash2(tx / 3, ty / 3);
+    uint32_t h = hash_xy(tx / 3, ty / 3);
     int storeys = base + (int)(h % 3) + (h % 23 == 0 ? 2 : 0) - ((d > 300 && (h & 8)) ? 1 : 0);
     return storeys < 1 ? 1 : storeys;
 }

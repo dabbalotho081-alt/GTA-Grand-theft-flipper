@@ -1,5 +1,6 @@
 // The living city: the player, traffic, pedestrians, police, weapons and explosions.
 #include "game.h"
+#include "render3d.h"
 
 #define WALK_SPEED 46.0f
 #define RUN_SPEED 70.0f
@@ -7,11 +8,11 @@
 #define FLEE_SPEED 48.0f
 #define CAR_RADIUS 7.0f
 #define ENTER_RANGE 18.0f
-#define SPAWN_MIN 300.0f
-#define SPAWN_MAX 420.0f
-#define DESPAWN 560.0f
-#define TRAFFIC 18
-#define CROWD 34
+#define SPAWN_MIN 380.0f
+#define SPAWN_MAX 560.0f
+#define DESPAWN 740.0f
+#define TRAFFIC 22
+#define CROWD 40
 
 static const int8_t DX[4] = {0, 1, 0, -1};
 static const int8_t DY[4] = {-1, 0, 1, 0};
@@ -158,10 +159,15 @@ static bool is_lane(uint8_t t) {
 // A point in a ring around the camera, off screen.
 static float ring_min = SPAWN_MIN;
 
+// A point in a ring around the camera that the camera isn't looking at, so nothing pops in.
 static void ring_point(float* x, float* y) {
-    float a = rngf() * 2 * PI, r = ring_min + rngf() * (SPAWN_MAX - ring_min);
-    *x = G.cam_x + m_cos(a) * r;
-    *y = G.cam_y + m_sin(a) * r * 0.75f;
+    float yaw = render3d_yaw();
+    for(int tries = 0; tries < 6; tries++) {
+        float a = rngf() * 2 * PI, r = ring_min + rngf() * (SPAWN_MAX - ring_min);
+        *x = G.cam_x + m_cos(a) * r;
+        *y = G.cam_y + m_sin(a) * r;
+        if(ring_min < SPAWN_MIN || m_abs(m_wrap_angle(a - yaw)) > 0.9f) return;
+    }
 }
 
 static void spawn_traffic(bool police) {
@@ -868,6 +874,30 @@ static void exit_car(void) {
     audio_engine(0);
 }
 
+// Shooting from behind the back is hard to aim with a keyboard, so the gun locks on to the
+// nearest threat (or anyone) roughly in front of you.
+static float auto_aim(float a) {
+    float best = 1e9f, aim = a;
+    for(int i = 0; i < MAX_PEDS; i++) {
+        const Ped* q = &G.peds[i];
+        if(!q->active || q->health <= 0) continue;
+        float dx = q->x - G.p.x, dy = q->y - G.p.y, d = m_sqrt(dx * dx + dy * dy);
+        if(d > 170 || d < 1) continue;
+        float off = m_abs(m_wrap_angle(m_atan2(dy, dx) - a));
+        if(off > 0.45f) continue;
+        float score = d * (1 + off * 3) * (q->kind == PED_CIVIL ? 1.6f : 1.0f);
+        if(score < best) {
+            best = score;
+            aim = m_atan2(dy, dx);
+        }
+    }
+    if(G.heli.active) {
+        float dx = G.heli.x - G.p.x, dy = G.heli.y - G.p.y, d = m_sqrt(dx * dx + dy * dy);
+        if(d < 200 && m_abs(m_wrap_angle(m_atan2(dy, dx) - a)) < 0.6f && d < best) aim = m_atan2(dy, dx);
+    }
+    return aim;
+}
+
 static void update_player(float dt) {
     Player* p = &G.p;
     uint32_t k = G.keys;
@@ -908,13 +938,15 @@ static void update_player(float dt) {
         }
         return;
     }
-    // On foot: eight directions on the arrows, Shift to run.
-    float mx = (k & KEY_RIGHT ? 1.0f : 0) - (k & KEY_LEFT ? 1.0f : 0);
-    float my = (k & KEY_DOWN ? 1.0f : 0) - (k & KEY_UP ? 1.0f : 0);
-    if(mx || my) {
-        float len = m_sqrt(mx * mx + my * my), speed = (k & KEY_BRAKE) ? RUN_SPEED : WALK_SPEED;
-        p->a = m_atan2(my, mx);
-        float nx = p->x + mx / len * speed * dt, ny = p->y + my / len * speed * dt;
+    // On foot, behind-the-back controls: left and right turn (so does the mouse), up walks on,
+    // down steps back, Shift runs.
+    float turn = (k & KEY_RIGHT ? 1.0f : 0) - (k & KEY_LEFT ? 1.0f : 0);
+    p->a = m_wrap_angle(p->a + turn * 3.2f * dt + G.mouse_dx * 0.0045f);
+    G.mouse_dx = 0;
+    float move = (k & KEY_UP ? 1.0f : 0) - (k & KEY_DOWN ? 0.55f : 0);
+    if(move != 0) {
+        float speed = ((k & KEY_BRAKE) && move > 0 ? RUN_SPEED : WALK_SPEED) * move;
+        float nx = p->x + m_cos(p->a) * speed * dt, ny = p->y + m_sin(p->a) * speed * dt;
         if(tile_walkable(map_at(nx, ny))) {
             p->x = nx;
             p->y = ny;
@@ -923,7 +955,7 @@ static void update_player(float dt) {
         } else if(tile_walkable(map_at(p->x, ny))) {
             p->y = ny;
         }
-        p->anim += dt * speed / 30;
+        p->anim += dt * m_abs(speed) / 30;
     }
     if((k & KEY_FIRE) && p->fire_cd <= 0) {
         uint8_t w = p->weapon;
@@ -943,7 +975,7 @@ static void update_player(float dt) {
             }
         } else {
             p->ammo[w]--;
-            fire(p->x, p->y, p->a, w, true);
+            fire(p->x, p->y, auto_aim(p->a), w, true);
             if(G.p.wanted == 0) {
                 // Shooting in front of a cop is a crime.
                 for(int i = 0; i < MAX_PEDS; i++) {

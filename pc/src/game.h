@@ -38,10 +38,10 @@ enum {
 };
 
 void game_init(uint32_t seed);
-void game_frame(float dt, uint32_t keys); // keys: KEY_* held this frame
-const uint32_t* game_pixels(void); // SW x SH, each pixel 0xAABBGGRR (RGBA bytes in memory)
+void game_frame(float dt, uint32_t keys); // keys: KEY_* held this frame; draws through gpu.h
 void game_audio(int16_t* out, int frames, int rate); // mono samples
 bool game_wants_quit(void);
+void game_mouse(float dx); // horizontal mouse movement in pixels
 
 // Provided by each platform (in the browser, by JavaScript).
 #ifdef GTF_WEB
@@ -93,7 +93,8 @@ static inline bool tile_drivable(uint8_t t) {
 static inline bool tile_walkable(uint8_t t) {
     return tile_drivable(t) || t == T_PARK;
 }
-int building_height(int tx, int ty); // 0 for non-buildings, else 1..5 storeys
+int building_height(int tx, int ty); // 0 for non-buildings, else 1..7 storeys
+uint32_t hash_xy(int x, int y);
 bool place_xy(const char* name, float* x, float* y); // landmark or district centre
 const char* district_at(float x, float y);
 bool nearest_tile(float x, float y, int radius, uint8_t want_mask, float* ox, float* oy);
@@ -252,6 +253,7 @@ typedef struct {
     // The city map screen.
     float map_x, map_y;
     float title_time;
+    float mouse_dx; // mouse movement since the last frame (turns you on foot)
     float state_time; // seconds in the current state
 } Game;
 
@@ -259,10 +261,8 @@ extern Game G;
 
 // --- Modules -----------------------------------------------------------------------------------------
 
-void render_world(void);
 void render_hud(void);
 void render_screen(void); // menus and overlays for the current state
-void hud_star(float cx, float cy, float r, uint32_t c);
 
 void world_reset(float x, float y);
 void world_update(float dt);

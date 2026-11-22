@@ -16,8 +16,8 @@ __attribute__((export_name("web_frame"))) void web_frame(float dt, uint32_t keys
     game_frame(dt, keys);
 }
 
-__attribute__((export_name("web_pixels"))) const uint32_t* web_pixels(void) {
-    return game_pixels();
+__attribute__((export_name("web_mouse"))) void web_mouse(float dx) {
+    game_mouse(dx);
 }
 
 __attribute__((export_name("web_audio"))) void web_audio(int frames, int rate) {
