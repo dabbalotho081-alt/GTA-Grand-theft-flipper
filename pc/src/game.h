@@ -13,7 +13,7 @@
 
 #define SW 480
 #define SH 270
-#define TILE 16 // world units (pixels at 1x) per map tile
+#define TILE 48 // world units per map tile (14 m of Berlin: about true scale next to the cars)
 // The PC map (pc/data, from pc/tools/gen_city.py) has twice the detail of the Flipper one: about
 // 14 m of real Berlin per tile. Places in gtf_map_data.c are Flipper tiles, so they're doubled.
 #define MAP_W 3328
@@ -23,7 +23,8 @@
 #define PTX(p) ((p).tx * PLACE_K + PLACE_K / 2)
 #define PTY(p) ((p).ty * PLACE_K + PLACE_K / 2)
 #define METRES_PER_TILE 14.1f
-#define HEIGHT_UNITS_PER_M 1.6f // buildings are a little taller than true scale, like the cars
+#define HEIGHT_UNITS_PER_M 4.8f // three times the old 1.6, like the rest of the city
+#define UNIT_M (METRES_PER_TILE / TILE) // metres per world unit
 #define WORLD_W (MAP_W * TILE)
 #define WORLD_H (MAP_H * TILE)
 
@@ -105,6 +106,9 @@ static inline bool tile_walkable(uint8_t t) {
 }
 float building_metres(int tx, int ty); // real height of the building on a tile, 0 if none
 const char* street_name(int tx, int ty); // "" where there isn't one
+bool junction(int tx, int ty); // a road tile where streets cross
+enum { LIGHT_RED, LIGHT_AMBER, LIGHT_GREEN };
+int light_state(int tx, int ty, int d); // for traffic heading d (0 N, 1 E, 2 S, 3 W)
 uint32_t hash_xy(int x, int y);
 bool place_xy(const char* name, float* x, float* y); // landmark or district centre
 const char* district_at(float x, float y);
@@ -138,7 +142,8 @@ typedef struct {
     // Traffic: heading for the centre of tile (gx, gy) going in grid direction dir.
     int16_t gx, gy;
     uint8_t dir;
-    float stuck, think;
+    float stuck, think; // think: police aim timer, or how long a frightened driver keeps fleeing
+    float overtake; // seconds left passing on the other side of the road
 } Car;
 
 enum { DRIVER_NONE, DRIVER_AI, DRIVER_PLAYER, DRIVER_COP };
@@ -153,6 +158,9 @@ typedef struct {
     int16_t health;
     float timer, shoot;
     float anim;
+    int16_t gx, gy; // walking along the pavement: the tile we're heading for
+    uint8_t dir;
+    float wait, dodge;
 } Ped;
 
 typedef struct {

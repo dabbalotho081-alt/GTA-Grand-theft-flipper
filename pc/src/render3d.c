@@ -2,7 +2,7 @@
 #include "render3d.h"
 #include "gfx.h"
 
-#define DRAW_DIST 1600.0f
+#define DRAW_DIST 3600.0f
 #define ENTITY_DIST 700.0f
 #define FOV 1.08f
 
@@ -15,7 +15,7 @@ static V3 eye, look;
 static float cam_yaw, cam_dist = 26, last_time;
 static float hour = 16.6f; // late afternoon: golden hour soon
 static V3 sun_dir;
-#define SHADOW_RANGE 420.0f
+#define SHADOW_RANGE 700.0f
 static float frame[FRAME_VEC4S * 4];
 
 // --- Time of day ----------------------------------------------------------------------------------------------
@@ -26,11 +26,11 @@ typedef struct {
 } Light;
 
 static const Light DAY = {{0.72f, 0.82f, 0.95f}, {0.22f, 0.45f, 0.88f}, {2.6f, 2.45f, 2.2f}, {0.38f, 0.48f, 0.65f},
-                          {0.28f, 0.25f, 0.22f}, {1, 1, 1}, 1.0f / 1900, 1.0f};
+                          {0.28f, 0.25f, 0.22f}, {1, 1, 1}, 1.0f / 4200, 1.0f};
 static const Light SUNSET = {{1.05f, 0.52f, 0.28f}, {0.22f, 0.26f, 0.52f}, {2.9f, 1.55f, 0.75f}, {0.34f, 0.32f, 0.45f},
-                             {0.3f, 0.18f, 0.14f}, {1.0f, 0.95f, 0.95f}, 1.0f / 1500, 1.1f};
+                             {0.3f, 0.18f, 0.14f}, {1.0f, 0.95f, 0.95f}, 1.0f / 3300, 1.1f};
 static const Light NIGHT = {{0.07f, 0.09f, 0.16f}, {0.01f, 0.02f, 0.05f}, {0.22f, 0.27f, 0.42f}, {0.07f, 0.09f, 0.15f},
-                            {0.06f, 0.05f, 0.05f}, {1, 1, 1}, 1.0f / 1300, 1.5f};
+                            {0.06f, 0.05f, 0.05f}, {1, 1, 1}, 1.0f / 2800, 1.5f};
 
 static V3 lerp3(V3 a, V3 b, float t) {
     return v_lerp(a, b, t);
@@ -121,8 +121,8 @@ static void update_camera(float dt) {
         // A slow helicopter shot around the landmark of the moment.
         float a = G.time * 0.06f;
         V3 c = v3(G.cam_x, 0, G.cam_y);
-        eye = v3(c.x + m_cos(a) * 170, 85 + m_sin(G.time * 0.13f) * 25, c.z + m_sin(a) * 170);
-        look = v3(c.x, 30, c.z);
+        eye = v3(c.x + m_cos(a) * 480, 250 + m_sin(G.time * 0.13f) * 60, c.z + m_sin(a) * 480);
+        look = v3(c.x, 70, c.z);
         cam_yaw = a + PI;
         return;
     }
@@ -277,17 +277,70 @@ static void build_fx(V3 right, V3 up) {
         for(int i = from + 2; i + 1 < n && i < from + 44; i += 2) {
             float x = nav_cell_x(px[i]), z = nav_cell_x(py[i]);
             float a = m_atan2(nav_cell_x(py[i + 1]) - z, nav_cell_x(px[i + 1]) - x);
+            // Put it on the road part of the cell.
+            int ctx = (int)(x / TILE), cty = (int)(z / TILE);
+            for(int k = 0; k < 4; k++) {
+                int ttx = ctx - (k & 1), tty = cty - (k >> 1);
+                uint8_t t = map_tile(ttx, tty);
+                if(t == T_ROAD || t == T_STREET) {
+                    x = ttx * TILE + TILE / 2.0f;
+                    z = tty * TILE + TILE / 2.0f;
+                    break;
+                }
+            }
             float ca = m_cos(a), sa = m_sin(a), y = ground_at(x, z) + 0.2f;
             // A chevron: two arms meeting at the front.
             for(int side = -1; side <= 1; side += 2) {
-                float bx = x - ca * 2.5f - sa * 3.5f * side, bz = z - sa * 2.5f + ca * 3.5f * side;
-                float mx = (x + ca * 2.5f + bx) / 2, mz = (z + sa * 2.5f + bz) / 2;
-                float arm = m_atan2((z + sa * 2.5f) - bz, (x + ca * 2.5f) - bx);
-                mb_flat(mx, y, mz, 1.4f, arm, 6.2f, c, MAT_LIGHT);
+                float bx = x - ca * 5 - sa * 7 * side, bz = z - sa * 5 + ca * 7 * side;
+                float mx = (x + ca * 5 + bx) / 2, mz = (z + sa * 5 + bz) / 2;
+                float arm = m_atan2((z + sa * 5) - bz, (x + ca * 5) - bx);
+                mb_flat(mx, y, mz, 2.2f, arm, 12.4f, c, MAT_LIGHT);
             }
         }
     }
     fx_mesh = mb_upload(fx_mesh);
+}
+
+// --- Traffic lights (rebuilt every frame, since they change) ------------------------------------------
+
+static int signal_mesh = -1;
+
+static void build_signals(void) {
+    static const int8_t DX[4] = {0, 1, 0, -1}, DY[4] = {-1, 0, 1, 0};
+    mb_begin();
+    int cx = (int)(look.x / TILE), cy = (int)(look.z / TILE);
+    const int R = 24;
+    for(int ty = cy - R; ty <= cy + R; ty++) {
+        for(int tx = cx - R; tx <= cx + R; tx++) {
+            if(!junction(tx, ty)) continue;
+            for(int k = 0; k < 4; k++) {
+                int nx = tx + DX[k], ny = ty + DY[k];
+                uint8_t nt = map_tile(nx, ny);
+                if((nt != T_ROAD && nt != T_STREET) || junction(nx, ny)) continue;
+                // Traffic coming from that side heads the other way; its signal stands on its right.
+                int dd = (k + 2) % 4;
+                float rx = (float)-DY[dd], ry = (float)DX[dd];
+                float px = tx * TILE + TILE / 2.0f + DX[k] * (TILE / 2.0f + 2) + rx * (TILE / 2.0f - 3);
+                float pz = ty * TILE + TILE / 2.0f + DY[k] * (TILE / 2.0f + 2) + ry * (TILE / 2.0f - 3);
+                float g = ground_height(px, pz);
+                Col pole = col(0.2f, 0.22f, 0.22f);
+                mb_box(v3(px - 0.4f, g, pz - 0.4f), v3(px + 0.4f, g + 15, pz + 0.4f), pole, MAT_PLAIN);
+                mb_box(v3(px - 1.2f, g + 13, pz - 1.2f), v3(px + 1.2f, g + 21, pz + 1.2f), col(0.08f, 0.08f, 0.09f), MAT_PLAIN);
+                int st = light_state(tx, ty, dd);
+                // Lamps on the face towards the oncoming traffic.
+                float fx = px + DX[k] * 1.3f, fz = pz + DY[k] * 1.3f;
+                static const float LAMP_Y[3] = {19.5f, 17, 14.5f};
+                static const Col LAMP_C[3] = {{1, 0.12f, 0.08f, 1}, {1, 0.65f, 0.1f, 1}, {0.2f, 1, 0.4f, 1}};
+                for(int l = 0; l < 3; l++) {
+                    bool lit = (l == 0 && st == LIGHT_RED) || (l == 1 && st == LIGHT_AMBER) || (l == 2 && st == LIGHT_GREEN);
+                    Col c = LAMP_C[l];
+                    if(!lit) c = col(c.r * 0.12f, c.g * 0.12f, c.b * 0.12f);
+                    mb_box(v3(fx - 0.7f, g + LAMP_Y[l] - 0.7f, fz - 0.7f), v3(fx + 0.7f, g + LAMP_Y[l] + 0.7f, fz + 0.7f), c, MAT_LIGHT);
+                }
+            }
+        }
+    }
+    signal_mesh = mb_upload(signal_mesh);
 }
 
 // --- The frame ---------------------------------------------------------------------------------------------------
@@ -322,7 +375,7 @@ static void draw_scene(V3 view_pos, V3 fwd, float dist, bool attract) {
     if(!attract && G.p.car < 0) {
         draw_ped3d(G.p.x, ground_at(G.p.x, G.p.y), G.p.y, G.p.a, G.p.anim, col(0.95f, 0.72f, 0.12f), col(0.14f, 0.18f, 0.3f), 1, G.p.health <= 0, false);
     }
-    if(G.heli.active) draw_heli3d(G.heli.x, 90, G.heli.y, G.heli.a, G.time * 25);
+    if(G.heli.active) draw_heli3d(G.heli.x, 180, G.heli.y, G.heli.a, G.time * 25);
 }
 
 void render3d_frame(void) {
@@ -342,7 +395,7 @@ void render3d_frame(void) {
 
     update_camera(dt);
     float w = (float)gpu_width(), h = (float)gpu_height();
-    M4 proj = m_perspective(FOV, h > 0 ? w / h : 16.0f / 9, 1.5f, 3200);
+    M4 proj = m_perspective(FOV, h > 0 ? w / h : 16.0f / 9, 2.0f, 12000);
     M4 view = m_look_at(eye, look, v3(0, 1, 0));
     vp = m_mul(proj, view);
     M4 inv = m_inverse(vp);
@@ -354,11 +407,11 @@ void render3d_frame(void) {
     // whole shadow-map texels so the edges don't crawl as you move.
     V3 centre = v3(look.x + fwd.x * SHADOW_RANGE * 0.45f, 0, look.z + fwd.z * SHADOW_RANGE * 0.45f);
     float texel = SHADOW_RANGE * 2 / 2048;
-    M4 lview = m_look_at(v_add(centre, v_scale(sun_dir, 800)), centre, v3(0, 1, 0));
+    M4 lview = m_look_at(v_add(centre, v_scale(sun_dir, 3000)), centre, v3(0, 1, 0));
     float lx = lview.m[12], ly = lview.m[13];
     lview.m[12] = (float)(long)(lx / texel) * texel;
     lview.m[13] = (float)(long)(ly / texel) * texel;
-    M4 light_vp = m_mul(m_ortho(-SHADOW_RANGE, SHADOW_RANGE, -SHADOW_RANGE, SHADOW_RANGE, 1, 1700), lview);
+    M4 light_vp = m_mul(m_ortho(-SHADOW_RANGE, SHADOW_RANGE, -SHADOW_RANGE, SHADOW_RANGE, 1, 5000), lview);
     gpu_shadow_begin(light_vp.m);
     draw_scene(centre, v3(0, 0, 0), SHADOW_RANGE * 1.2f, attract);
     gpu_shadow_end();
@@ -371,6 +424,12 @@ void render3d_frame(void) {
         draw_pickup3d(u->type, u->x, ground_at(u->x, u->y), u->y, G.time + i);
     }
 
+    build_signals();
+    {
+        static const float ID[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        static const float W1[4] = {1, 1, 1, 1};
+        if(signal_mesh >= 0) gpu_draw(signal_mesh, ID, W1, DRAW_OPAQUE);
+    }
     build_fx(right, up);
     static const float IDENT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     static const float WHITE[4] = {1, 1, 1, 1};
@@ -379,7 +438,7 @@ void render3d_frame(void) {
     if(!attract && G.mode == MODE_STORY && G.has_target) {
         float g = ground_at(G.tx, G.ty);
         float pulse = 0.28f + m_sin(G.time * 4) * 0.06f;
-        draw_marker3d(G.tx, g, G.ty, 7, 40, cola(1, 0.8f, 0.15f, pulse));
-        draw_marker3d(G.tx, g, G.ty, 7.5f, 1.2f, cola(1, 0.85f, 0.2f, 0.8f));
+        draw_marker3d(G.tx, g, G.ty, 14, 160, cola(1, 0.8f, 0.15f, pulse));
+        draw_marker3d(G.tx, g, G.ty, 15, 1.5f, cola(1, 0.85f, 0.2f, 0.8f));
     }
 }

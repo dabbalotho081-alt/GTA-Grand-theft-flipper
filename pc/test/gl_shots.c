@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
     drive_shot("Potsdamer Platz", 23.0f, "g07_night2", KEY_UP | KEY_RIGHT, 1.5f);
     // Landmarks on foot.
     const char* places[] = {"Brandenburger Tor", "Fernsehturm", "Siegessaeule"};
-    float dists[] = {130, 260, 150};
+    float dists[] = {400, 900, 450};
     for(int k = 0; k < 3; k++) {
         float x, y; place_xy(places[k], &x, &y);
         if(G.p.car >= 0) { G.cars[G.p.car].active = false; G.p.car = -1; }

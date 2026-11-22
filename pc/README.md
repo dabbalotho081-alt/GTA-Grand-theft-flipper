@@ -4,7 +4,8 @@ A 3D open-world crime game set in Berlin, for **Windows** and the **web browser*
 46 story missions and briefings and the same seven radio stations as the Flipper Zero version.
 
 The city is built from OpenStreetMap: all of Berlin and BER airport, 47 × 39 km, on a grid of
-about 14 m. That's over a million real buildings with their real footprints and heights (inner
+about 14 m, at roughly true scale next to the cars and people (a street is as wide as it really
+is, and a typical block of flats is about 20 m tall). That's over a million real buildings with their real footprints and heights (inner
 courtyards included), every street with its real name, the Spree, the canals and the lakes,
 parks and forests, railways, beaches and the airports. The roads follow their real courses and
 widths, so you can drive from your own street to anywhere else in the city.
@@ -44,6 +45,16 @@ a starry night, with real-time sun shadows, fog and a filmic colour grade.
 An Xbox-style controller works too: left stick or D-pad to move, triggers to drive, A shoot,
 X get in/out, B handbrake, Y weapon, RB radio, Start pause, Back map. Esc also lets go of the
 mouse.
+
+## Life in the city
+
+Drivers keep to the right, slow down for bends, keep a gap to the car in front, stop at red
+lights and go on green, pull over for police with their sirens on, pass a stopped car, and put
+their foot down when there's shooting. Every junction has traffic lights on a cycle of green,
+amber and a moment of red both ways. People walk along the pavements, wait at the kerb for green
+before crossing, stop for a chat now and then, jump out of the way of cars, and run when there's
+trouble. The police find their way to you along the streets instead of driving into walls, and
+their officers follow you round corners on foot.
 
 ## GPS
 

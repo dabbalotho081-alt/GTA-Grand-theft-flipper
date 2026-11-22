@@ -8,3 +8,4 @@ test/missions
 test/survive
 test/gl_shots
 test/nav_test
+test/ai_test

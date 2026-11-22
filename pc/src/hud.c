@@ -70,7 +70,7 @@ static void fmt_time(char* buf, int secs) {
 #define RADAR_X (10 + RADAR_R)
 #define RADAR_Y (SH - 10 - RADAR_R)
 
-#define RADAR_TILES 2.5f // map tiles per layout pixel
+#define RADAR_TILES 1.0f // map tiles per layout pixel
 
 // Map offset (in tiles) to radar pixels, turned so that up is the way the camera looks.
 static void radar_xy(float dx, float dy, float* rx, float* ry) {
@@ -163,11 +163,11 @@ static void draw_radar(void) {
 static void draw_objective_marker(void) {
     if(G.mode != MODE_STORY || !G.has_target) return;
     char buf[16];
-    float dist = m_sqrt((G.tx - G.p.x) * (G.tx - G.p.x) + (G.ty - G.p.y) * (G.ty - G.p.y)) / 3;
+    float dist = m_sqrt((G.tx - G.p.x) * (G.tx - G.p.x) + (G.ty - G.p.y) * (G.ty - G.p.y)) * UNIT_M;
     char* e = fmt_int(buf, (long)dist);
     str_cat(e, "m");
     float sx, sy;
-    bool front = render3d_project(G.tx, G.ty, ground_height(G.tx, G.ty) + 44, &sx, &sy);
+    bool front = render3d_project(G.tx, G.ty, ground_height(G.tx, G.ty) + 120, &sx, &sy);
     if(front && sx > 12 && sy > 24 && sx < SW - 12 && sy < SH - 30) {
         float b = sy - 4 - m_abs(m_sin(G.time * 4)) * 4;
         V2 tri[3] = {{sx, b + 7}, {sx - 6, b - 1}, {sx + 6, b - 1}};
@@ -303,7 +303,7 @@ void render_hud(void) {
     int by = SH - 10;
     if(G.p.car >= 0) {
         const Car* c = &G.cars[G.p.car];
-        int kmh = (int)(m_sqrt(c->vx * c->vx + c->vy * c->vy) * 0.6f);
+        int kmh = (int)(m_sqrt(c->vx * c->vx + c->vy * c->vy) * UNIT_M * 3.6f);
         char* e = fmt_int(buf, kmh);
         str_cat(e, " km/h");
         by -= 16;
@@ -497,7 +497,7 @@ static void render_map(void) {
     fill_rect((int)ccx, (int)ccy + 4, 1, 6, C_DARK);
     panel(0, 0, SW, 18);
     text_shadow(&font_bold, 8, 2, "BERLIN", C_PINK);
-    text_shadow(&font_small, 64, 3, "Arrows: move  Space/Shift: zoom  Enter: GPS  Q: places/you  R: mission GPS  M: back", C_WHITE);
+    text_shadow(&font_small, 64, 3, "Arrows move   Space/Shift zoom   Enter GPS   Q places   R mission GPS   M back", C_WHITE);
     char buf[96] = "";
     const char* street = "";
     int ctx = (int)(G.map_x / TILE), cty = (int)(G.map_y / TILE);

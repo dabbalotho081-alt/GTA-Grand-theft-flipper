@@ -54,7 +54,7 @@ int main(void) {
             case 7: if(G.target_car >= 0) { car_damage(G.target_car, 99999); run(3.5f, 0); } break;
             case 8: if(G.target_car >= 0) put_in(G.target_car); else printf("  no target car\n"); break;
             case 9: // a real player keeps moving and grabs health; the test just stays topped up
-                for(int t = 0; t < (int)(s->time + 1); t++) { G.p.health = 100; G.p.busted = 0; run(1.0f, 0); }
+                for(int t = 0; t < (int)(s->time + 1) * 4; t++) { G.p.health = 100; G.p.busted = 0; if(G.p.car >= 0) { G.cars[G.p.car].health = 1000; G.cars[G.p.car].fire = 0; } run(0.25f, 0); }
                 break;
             case 10: if(G.target_car >= 0) car_damage(G.target_car, 99999); run(0.2f, 0); break;
             case 11: G.robbed += s->value; run(0.1f, 0); break;

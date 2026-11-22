@@ -300,3 +300,43 @@ bool nearest_tile(float x, float y, int radius, uint16_t want_mask, float* ox, f
     }
     return false;
 }
+
+// --- Junctions and traffic lights --------------------------------------------------------------------
+
+static bool lane_tile(int tx, int ty) {
+    uint8_t t = map_tile(tx, ty);
+    return t == T_ROAD || t == T_STREET;
+}
+
+// How far the road runs through this tile along one axis (capped), so a wide road isn't
+// mistaken for a crossing.
+static int lane_run(int tx, int ty, int dx, int dy) {
+    int n = 1;
+    for(int k = 1; k <= 4 && lane_tile(tx + dx * k, ty + dy * k); k++) n++;
+    for(int k = 1; k <= 4 && lane_tile(tx - dx * k, ty - dy * k); k++) n++;
+    return n;
+}
+
+// A road tile where two streets cross: the road carries on both ways for a good distance.
+bool junction(int tx, int ty) {
+    if(!lane_tile(tx, ty)) return false;
+    return lane_run(tx, ty, 1, 0) >= 5 && lane_run(tx, ty, 0, 1) >= 5;
+}
+
+// Each junction runs its own cycle: east-west green, amber, all red, then north-south.
+// d is the direction traffic is heading (0 north, 1 east, 2 south, 3 west).
+int light_state(int tx, int ty, int d) {
+    // All the tiles of one junction share the cycle of its top-left tile.
+    int ax = tx, ay = ty;
+    for(int k = 0; k < 6 && junction(ax - 1, ay); k++) ax--;
+    for(int k = 0; k < 6 && junction(ax, ay - 1); k++) ay--;
+    const float cycle = 24;
+    float t = G.time + (float)(hash_xy(ax, ay) % 240) / 10.0f;
+    t -= cycle * (float)(long)(t / cycle);
+    bool ew = d == 1 || d == 3;
+    float u = t - (ew ? 0 : cycle / 2);
+    if(u < 0) u += cycle;
+    if(u < 8) return LIGHT_GREEN;
+    if(u < 10) return LIGHT_AMBER;
+    return LIGHT_RED; // then 2 seconds of red both ways while the junction clears
+}

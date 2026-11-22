@@ -22,9 +22,9 @@ enum {
     StepRob,
 };
 
-#define REACH 22.0f
-#define REACH_BOAT 56.0f
-#define TARGET_SPAWN 260.0f
+#define REACH 55.0f
+#define REACH_BOAT 140.0f
+#define TARGET_SPAWN 520.0f
 #define SHOP_SPRAY 2
 
 // --- Loading -------------------------------------------------------------------------------------------------
@@ -152,8 +152,9 @@ static void begin_step(void) {
     const Step* s = cur();
     G.has_target = false;
     G.target_car = -1;
-    // The PC city is twice as detailed as the Flipper's, so races get more time.
-    G.step_time = s->type == StepSurvive ? s->time : s->time * 1.8f;
+    // The PC city is six times the Flipper's (twice the detail, three times the size) and
+    // everyone moves at half speed, so races get much more time.
+    G.step_time = s->type == StepSurvive ? s->time : s->time * 9.0f;
     targets_spawned = 0;
     wrong_vehicle_told = false;
     if(s->wanted) set_wanted(s->wanted);
@@ -171,7 +172,7 @@ static void begin_step(void) {
                 }
             }
             float a = rngf() * 2 * PI;
-            G.target_car = place_vehicle(best, G.p.x + m_cos(a) * 150, G.p.y + m_sin(a) * 150, DRIVER_NONE);
+            G.target_car = place_vehicle(best, G.p.x + m_cos(a) * 300, G.p.y + m_sin(a) * 300, DRIVER_NONE);
         }
         break;
     case StepGetWeapon:
@@ -209,7 +210,7 @@ static void begin_step(void) {
     case StepDestroyTank: {
         G.tank_down = false;
         float a = rngf() * 2 * PI;
-        int i = place_vehicle(GTF_MODEL_MAUERBRECHER, G.p.x + m_cos(a) * 280, G.p.y + m_sin(a) * 280, DRIVER_COP);
+        int i = place_vehicle(GTF_MODEL_MAUERBRECHER, G.p.x + m_cos(a) * 450, G.p.y + m_sin(a) * 450, DRIVER_COP);
         if(i >= 0) {
             G.cars[i].tank = true;
             G.cars[i].health = 3200;
@@ -386,7 +387,7 @@ void story_update(float dt) {
         if(!targets_spawned && G.has_target && d2 < TARGET_SPAWN * TARGET_SPAWN) {
             for(int k = 0; k < want; k++) {
                 float x, y;
-                if(!nearest_tile(G.tx + rng_range(-40, 40), G.ty + rng_range(-40, 40), 8, TM(T_FOOT) | TM(T_PARK), &x, &y)) continue;
+                if(!nearest_tile(G.tx + rng_range(-90, 90), G.ty + rng_range(-90, 90), 8, TM(T_FOOT) | TM(T_PARK), &x, &y)) continue;
                 int i = ped_spawn(PED_TARGET, x, y);
                 if(i >= 0) G.peds[i].health = 120;
             }

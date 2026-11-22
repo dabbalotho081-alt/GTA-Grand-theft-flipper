@@ -230,9 +230,12 @@ static bool at(const char* name, float* x, float* z) {
     return true;
 }
 
+// The city is three times the size it was when these were made.
+#define LANDMARK_K 3.0f
+
 static void landmark_done(float scale) {
     Landmark* l = &landmarks[landmark_count];
-    l->scale = scale;
+    l->scale = scale * LANDMARK_K;
     l->mesh = mb_upload(-1);
     if(l->mesh >= 0) landmark_count++;
 }
@@ -338,9 +341,9 @@ static void reichstag(void) {
     l->z = by * TILE + TILE / 2.0f;
     mb_begin();
     float cx = 0, cz = 0;
-    mb_cylinder(v3(cx, best, cz), 16, 16, 4, 12, col(0.8f, 0.78f, 0.72f), MAT_CONCRETE, true);
-    mb_sphere(v3(cx, best + 4, cz), 15, 6, 12, col(1, 1, 1), MAT_GLASS);
-    landmark_done(1);
+    mb_cylinder(v3(cx, best, cz), 48, 48, 12, 12, col(0.8f, 0.78f, 0.72f), MAT_CONCRETE, true);
+    mb_sphere(v3(cx, best + 12, cz), 45, 6, 12, col(1, 1, 1), MAT_GLASS);
+    landmark_done(1 / LANDMARK_K); // already at full size
 }
 
 // --- Setup and drawing -------------------------------------------------------------------------------------
@@ -395,7 +398,7 @@ void draw_landmarks(V3 eye) {
     for(int i = 0; i < landmark_count; i++) {
         const Landmark* l = &landmarks[i];
         float dx = l->x - eye.x, dz = l->z - eye.z;
-        if(dx * dx + dz * dz > 6000.0f * 6000.0f) continue;
+        if(dx * dx + dz * dz > 16000.0f * 16000.0f) continue;
         draw(l->mesh, m_place(l->x, 0, l->z, 0, l->scale, l->scale, l->scale), col(1, 1, 1), DRAW_OPAQUE);
     }
 }

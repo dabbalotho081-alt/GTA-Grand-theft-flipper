@@ -2,10 +2,10 @@
 #include "game.h"
 #include "render3d.h"
 
-#define WALK_SPEED 46.0f
-#define RUN_SPEED 70.0f
-#define PED_SPEED 18.0f
-#define FLEE_SPEED 48.0f
+#define WALK_SPEED 23.0f
+#define RUN_SPEED 35.0f
+#define PED_SPEED 9.0f
+#define FLEE_SPEED 24.0f
 #define CAR_RADIUS 7.0f
 #define ENTER_RANGE 18.0f
 #define SPAWN_MIN 380.0f
@@ -216,12 +216,12 @@ int ped_spawn(uint8_t kind, float x, float y) {
     return i;
 }
 
-static void spawn_crowd(void) {
+static int spawn_crowd(void) {
     float x, y;
     ring_point(&x, &y);
     uint8_t t = map_at(x, y);
-    if(t != T_FOOT && t != T_PARK && t != T_LOT) return;
-    ped_spawn(PED_CIVIL, x, y);
+    if(t != T_FOOT && t != T_PARK && t != T_LOT) return 0;
+    return ped_spawn(PED_CIVIL, x, y) >= 0;
 }
 
 static void manage_population(void) {
@@ -247,8 +247,15 @@ static void manage_population(void) {
         if(p->kind == PED_CIVIL) crowd++;
         if(p->kind == PED_COP && p->health > 0) cops++;
     }
-    for(int k = 0; k < 3 && traffic < TRAFFIC; k++, traffic++) spawn_traffic(false);
-    for(int k = 0; k < 4 && crowd < CROWD; k++, crowd++) spawn_crowd();
+    for(int k = 0; k < 10 && traffic < TRAFFIC; k++) {
+        int before = 0;
+        for(int j = 0; j < MAX_CARS; j++) before += G.cars[j].active;
+        spawn_traffic(false);
+        int after = 0;
+        for(int j = 0; j < MAX_CARS; j++) after += G.cars[j].active;
+        if(after > before) traffic++;
+    }
+    for(int k = 0; k < 10 && crowd < CROWD; k++) crowd += spawn_crowd();
     int want = G.p.wanted == 0 ? 0 : G.p.wanted == 1 ? 1 : G.p.wanted * 2 - 1;
     if(cops < want) spawn_traffic(true);
 }
@@ -263,6 +270,11 @@ static void panic(float x, float y, float radius) {
         p->state = PS_FLEE;
         p->timer = 4 + rngf() * 3;
         p->a = m_atan2(p->y - y, p->x - x);
+    }
+    // Drivers nearby put their foot down and stop caring about red lights for a while.
+    for(int i = 0; i < MAX_CARS; i++) {
+        Car* c = &G.cars[i];
+        if(c->active && c->driver == DRIVER_AI && dist2(c->x, c->y, x, y) < radius * radius * 1.5f) c->think = 6;
     }
 }
 
@@ -450,9 +462,9 @@ static bool car_blocked(const Car* c, float x, float y, float a) {
 }
 
 static float car_top(const Car* c) {
-    float top = gtf_car_models[c->model].top_speed * 36.0f;
+    float top = gtf_car_models[c->model].top_speed * 18.0f; // half the speed it used to be
     if(c->police) top *= 1.1f;
-    if(c->tank) top = 70;
+    if(c->tank) top = 35;
     if(c->health < 300) top *= 0.7f;
     return top;
 }
@@ -462,7 +474,7 @@ static void drive(int i, float throttle, float steer, bool handbrake, float dt) 
     Car* c = &G.cars[i];
     float ca = m_cos(c->a), sa = m_sin(c->a);
     float fwd = c->vx * ca + c->vy * sa, side = -c->vx * sa + c->vy * ca;
-    float top = car_top(c), accel = gtf_car_models[c->model].accel * 900.0f;
+    float top = car_top(c), accel = gtf_car_models[c->model].accel * 450.0f;
     if(c->health <= 0) throttle = 0;
     if(throttle > 0) {
         fwd += accel * throttle * dt * (fwd < 0 ? 2.5f : 1.0f);
@@ -476,12 +488,12 @@ static void drive(int i, float throttle, float steer, bool handbrake, float dt) 
     float grip = handbrake ? 1.5f : 9.0f;
     side -= side * grip * dt;
     if(handbrake) fwd -= fwd * 0.9f * dt;
-    if(handbrake && m_abs(side) > 40 && i == G.p.car) {
+    if(handbrake && m_abs(side) > 20 && i == G.p.car) {
         // Skid marks under the back wheels.
         particle(P_SKID, c->x - ca * 5 - sa * 3, c->y - sa * 5 + ca * 3, 0, 0, 6);
         particle(P_SKID, c->x - ca * 5 + sa * 3, c->y - sa * 5 - ca * 3, 0, 0, 6);
     }
-    float speed_f = m_clamp(m_abs(fwd) / 60.0f, 0, 1);
+    float speed_f = m_clamp(m_abs(fwd) / 30.0f, 0, 1);
     float turn = steer * 2.8f * speed_f * (fwd < 0 ? -1 : 1) * (handbrake ? 1.5f : 1.0f);
     c->a = m_wrap_angle(c->a + turn * dt);
     ca = m_cos(c->a);
@@ -501,8 +513,8 @@ static void drive(int i, float throttle, float steer, bool handbrake, float dt) 
         c->vx *= -0.2f;
     } else {
         float speed = m_sqrt(c->vx * c->vx + c->vy * c->vy);
-        if(speed > 50) {
-            car_damage(i, (int)(speed * 0.8f));
+        if(speed > 25) {
+            car_damage(i, (int)(speed * 1.6f));
             for(int k = 0; k < 4; k++) particle(P_SPARK, c->x + ca * 7, c->y + sa * 7, (rngf() - 0.5f) * 90, (rngf() - 0.5f) * 90, 0.25f);
             if(i == G.p.car) {
                 G.shake = 0.2f;
@@ -515,27 +527,84 @@ static void drive(int i, float throttle, float steer, bool handbrake, float dt) 
     }
 }
 
-// Traffic: drive along the lanes from tile centre to tile centre, keeping right.
+// --- Traffic ------------------------------------------------------------------------------------------------
+// Drivers follow the lanes from tile to tile on the right-hand side, choose turns at junctions,
+// keep a gap to whatever is ahead, stop at red lights, pull over for police with sirens on, pass
+// a stopped car on the other side, and floor it when there's shooting.
+
+#define LANE_OFFSET 11.0f // right of the tile's centre line
+#define STOP_GAP 14.0f
+
+static float forward_speed(const Car* c) {
+    return c->vx * m_cos(c->a) + c->vy * m_sin(c->a);
+}
+
+// The nearest thing in our path within `look` units: cars, people, the player.
+static float obstacle_ahead(int i, float look, bool* stopped_car) {
+    const Car* c = &G.cars[i];
+    float ca = m_cos(c->a), sa = m_sin(c->a), best = look;
+    *stopped_car = false;
+    for(int k = 0; k < MAX_CARS; k++) {
+        const Car* o = &G.cars[k];
+        if(k == i || !o->active) continue;
+        float rx = o->x - c->x, ry = o->y - c->y;
+        float along = rx * ca + ry * sa, side = -rx * sa + ry * ca;
+        if(along <= 0 || along >= best || m_abs(side) > 7.5f) continue;
+        best = along;
+        *stopped_car = m_abs(o->vx) + m_abs(o->vy) < 3;
+    }
+    for(int k = 0; k < MAX_PEDS; k++) {
+        const Ped* p = &G.peds[k];
+        if(!p->active || p->health <= 0) continue;
+        float rx = p->x - c->x, ry = p->y - c->y;
+        float along = rx * ca + ry * sa, side = -rx * sa + ry * ca;
+        if(along > 0 && along < best && m_abs(side) < 6.5f) {
+            best = along;
+            *stopped_car = false;
+        }
+    }
+    if(G.p.car < 0 || G.p.car != i) {
+        float rx = G.p.x - c->x, ry = G.p.y - c->y;
+        float along = rx * ca + ry * sa, side = -rx * sa + ry * ca;
+        if(along > 0 && along < best && m_abs(side) < 7.5f) best = along;
+    }
+    return best;
+}
+
+static bool siren_near(const Car* c) {
+    if(G.p.wanted == 0) return false;
+    for(int k = 0; k < MAX_CARS; k++) {
+        const Car* o = &G.cars[k];
+        if(o != c && o->active && o->driver == DRIVER_COP && dist2(o->x, o->y, c->x, c->y) < 130 * 130) return true;
+    }
+    return false;
+}
+
 static void ai_drive(int i, float dt) {
     Car* c = &G.cars[i];
-    float tx = c->gx * TILE + TILE / 2.0f, ty = c->gy * TILE + TILE / 2.0f;
     int d = c->dir;
-    // Keep to the right-hand side of the road.
-    tx += -DY[d] * -3.0f;
-    ty += DX[d] * 3.0f;
-    if(dist2(c->x, c->y, tx, ty) < 7 * 7) {
+    float ca = m_cos(c->a), sa = m_sin(c->a);
+    float speed = forward_speed(c);
+    bool frightened = c->think > 0, pull_over = !frightened && siren_near(c);
+    if(c->think > 0) c->think -= dt;
+    if(c->overtake > 0) c->overtake -= dt;
+    // Aim for the right-hand lane of the tile ahead (or the left one while overtaking).
+    float side = c->overtake > 0 ? -LANE_OFFSET : LANE_OFFSET + (pull_over ? 6 : 0);
+    float tx = c->gx * TILE + TILE / 2.0f + -DY[d] * -side, ty = c->gy * TILE + TILE / 2.0f + DX[d] * side;
+    if(dist2(c->x, c->y, tx, ty) < 14 * 14) {
         int ngx = c->gx + DX[d], ngy = c->gy + DY[d];
-        int opts[4], n = 0;
-        for(int k = 0; k < 4; k++) {
-            if(k == (d + 2) % 4) continue;
-            if(is_lane(map_tile(ngx + DX[k], ngy + DY[k]))) opts[n++] = k;
-        }
         if(is_lane(map_tile(ngx, ngy))) {
             c->gx = (int16_t)ngx;
             c->gy = (int16_t)ngy;
+            // At a junction, maybe turn; otherwise follow the road.
+            int opts[4], n = 0;
             bool straight = false;
-            for(int k = 0; k < n; k++) straight |= opts[k] == d;
-            if(!(straight && rng() % 100 < 75) && n) c->dir = (uint8_t)opts[rng() % n];
+            for(int k = 0; k < 4; k++) {
+                if(k == (d + 2) % 4 || !is_lane(map_tile(ngx + DX[k], ngy + DY[k]))) continue;
+                opts[n++] = k;
+                straight |= k == d;
+            }
+            if(n && !(straight && (!junction(ngx, ngy) || rng() % 100 < 65))) c->dir = (uint8_t)opts[rng() % n];
             else if(!n) c->dir = (uint8_t)((d + 2) % 4);
         } else {
             c->dir = (uint8_t)((d + 2) % 4);
@@ -545,33 +614,120 @@ static void ai_drive(int i, float dt) {
     float want = m_atan2(ty - c->y, tx - c->x);
     float diff = m_wrap_angle(want - c->a);
     float steer = m_clamp(diff * 2.5f, -1, 1);
-    // Slow for corners, and stop for anything in the way.
-    float throttle = m_abs(diff) > 0.6f ? 0.3f : 0.7f;
-    float ca = m_cos(c->a), sa = m_sin(c->a);
-    float speed = c->vx * ca + c->vy * sa;
-    if(speed > car_top(c) * 0.55f) throttle = 0;
-    float lx = c->x + ca * 16, ly = c->y + sa * 16;
-    bool block = dist2(lx, ly, G.p.x, G.p.y) < 10 * 10;
-    for(int k = 0; k < MAX_CARS && !block; k++) {
-        if(k != i && G.cars[k].active && dist2(lx, ly, G.cars[k].x, G.cars[k].y) < 9 * 9) block = true;
+    // How fast to go: cruise, slower on side streets and through bends.
+    float top = car_top(c);
+    float target = (map_tile(c->gx, c->gy) == T_ROAD ? 0.55f : 0.42f) * top;
+    if(m_abs(diff) > 0.5f) target = 0.22f * top;
+    if(frightened) target = 0.85f * top;
+    if(pull_over) target = 0;
+    // Keep a gap to whatever's ahead.
+    bool stopped_car;
+    float look = 16 + m_abs(speed) * 1.4f;
+    float gap = obstacle_ahead(i, look, &stopped_car);
+    if(gap < look) {
+        float t2 = (gap - STOP_GAP) * 1.2f;
+        if(t2 < target) target = t2 < 0 ? 0 : t2;
     }
-    for(int k = 0; k < MAX_PEDS && !block; k++) {
-        if(G.peds[k].active && G.peds[k].health > 0 && dist2(lx, ly, G.peds[k].x, G.peds[k].y) < 7 * 7) block = true;
+    // Red light at the junction ahead: stop at its edge.
+    if(!frightened && junction(c->gx, c->gy) && !junction((int)(c->x / TILE), (int)(c->y / TILE))) {
+        int light = light_state(c->gx, c->gy, d);
+        float edge = (DX[d] ? (c->gx + (DX[d] < 0)) * TILE - c->x : (c->gy + (DY[d] < 0)) * TILE - c->y) * (DX[d] + DY[d]);
+        if(light == LIGHT_RED || (light == LIGHT_AMBER && edge > speed * 0.8f)) {
+            float t2 = (edge - 6) * 1.1f;
+            if(t2 < target) target = t2 < 0 ? 0 : t2;
+        }
     }
-    if(block) throttle = speed > 2 ? -1 : 0;
-    // Stuck for long? Turn around.
-    if(m_abs(speed) < 3 && !block) {
+    float throttle = m_clamp((target - speed) * 0.12f, -1, 1);
+    if(target < 1 && speed < 2) throttle = 0;
+    // Stuck behind a stopped car: pass it. Stuck for a long time: turn round.
+    if(m_abs(speed) < 2 && !pull_over) {
         c->stuck += dt;
-        if(c->stuck > 2.5f) {
+        if(stopped_car && c->stuck > 3 && c->overtake <= 0) {
+            c->overtake = 4;
+        } else if(c->stuck > 9) {
             c->dir = (uint8_t)((c->dir + 2) % 4);
             c->gx = (int16_t)((int)c->x / TILE);
             c->gy = (int16_t)((int)c->y / TILE);
             c->stuck = 0;
+            c->overtake = 0;
         }
     } else {
         c->stuck = 0;
     }
+    (void)ca;
+    (void)sa;
     drive(i, throttle, steer, false, dt);
+}
+
+// --- The police's route map -------------------------------------------------------------------------------
+// Every so often, a breadth-first search out from the player over the streets nearby: each
+// tile gets its distance to you, and police cars and officers follow it downhill.
+
+#define FIELD 200
+static uint16_t field[FIELD][FIELD];
+static int field_x0, field_y0;
+static float field_age = 99;
+static int16_t queue_x[FIELD * FIELD], queue_y[FIELD * FIELD];
+
+static void update_field(float dt) {
+    field_age += dt;
+    if(G.p.wanted == 0 || field_age < 0.5f) return;
+    field_age = 0;
+    int px = (int)(G.p.x / TILE), py = (int)(G.p.y / TILE);
+    field_x0 = px - FIELD / 2;
+    field_y0 = py - FIELD / 2;
+    mem_set(field, 0xFF, sizeof(field));
+    int head = 0, tail = 0;
+    field[FIELD / 2][FIELD / 2] = 0;
+    queue_x[tail] = FIELD / 2;
+    queue_y[tail++] = FIELD / 2;
+    while(head < tail) {
+        int x = queue_x[head], y = queue_y[head++];
+        uint16_t dnext = (uint16_t)(field[y][x] + 1);
+        for(int k = 0; k < 4; k++) {
+            int nx = x + DX[k], ny = y + DY[k];
+            if(nx < 0 || ny < 0 || nx >= FIELD || ny >= FIELD || field[ny][nx] != 0xFFFF) continue;
+            if(!tile_drivable(map_tile(field_x0 + nx, field_y0 + ny))) continue;
+            field[ny][nx] = dnext;
+            queue_x[tail] = (int16_t)nx;
+            queue_y[tail++] = (int16_t)ny;
+        }
+    }
+}
+
+// The point a few steps downhill from (x, y) towards the player; false if off the map.
+static bool field_target(float x, float y, int steps, float* ox, float* oy) {
+    int fx = (int)(x / TILE) - field_x0, fy = (int)(y / TILE) - field_y0;
+    if(fx < 0 || fy < 0 || fx >= FIELD || fy >= FIELD || field[fy][fx] == 0xFFFF) return false;
+    for(int s = 0; s < steps; s++) {
+        int best = -1;
+        uint16_t bd = field[fy][fx];
+        for(int k = 0; k < 4; k++) {
+            int nx = fx + DX[k], ny = fy + DY[k];
+            if(nx < 0 || ny < 0 || nx >= FIELD || ny >= FIELD) continue;
+            if(field[ny][nx] < bd) {
+                bd = field[ny][nx];
+                best = k;
+            }
+        }
+        if(best < 0) break;
+        fx += DX[best];
+        fy += DY[best];
+    }
+    *ox = (field_x0 + fx) * TILE + TILE / 2.0f;
+    *oy = (field_y0 + fy) * TILE + TILE / 2.0f;
+    return true;
+}
+
+// Is there a clear line between two points (no buildings)?
+static bool clear_line(float ax, float ay, float bx, float by) {
+    float d = m_sqrt(dist2(ax, ay, bx, by));
+    int n = (int)(d / (TILE / 3)) + 1;
+    for(int k = 1; k < n; k++) {
+        float t = (float)k / n;
+        if(map_at(ax + (bx - ax) * t, ay + (by - ay) * t) == T_BUILDING) return false;
+    }
+    return true;
 }
 
 // Police drive straight at you, and get out when you're on foot.
@@ -609,7 +765,7 @@ static void cop_drive(int i, float dt) {
         return;
     }
     float d = m_sqrt(dist2(c->x, c->y, G.p.x, G.p.y));
-    if(G.p.car < 0 && d < 70) {
+    if(G.p.car < 0 && d < 70 && clear_line(c->x, c->y, G.p.x, G.p.y)) {
         // Out of the car and after you on foot.
         drive(i, -1, 0, true, dt);
         if(m_abs(c->vx) + m_abs(c->vy) < 20) {
@@ -624,6 +780,8 @@ static void cop_drive(int i, float dt) {
         aim_x += G.cars[G.p.car].vx * 0.4f;
         aim_y += G.cars[G.p.car].vy * 0.4f;
     }
+    // Out of sight round a corner: follow the streets instead of ploughing into the buildings.
+    if(d > 60 && !clear_line(c->x, c->y, G.p.x, G.p.y)) field_target(c->x, c->y, 3, &aim_x, &aim_y);
     float want = m_atan2(aim_y - c->y, aim_x - c->x);
     float diff = m_wrap_angle(want - c->a);
     float throttle = d < 30 ? 0.4f : 1.0f;
@@ -690,9 +848,9 @@ static void update_cars(float dt) {
                 a->vy -= dy * rel * 0.6f;
                 b->vx += dx * rel * 0.6f;
                 b->vy += dy * rel * 0.6f;
-                if(rel > 40) {
-                    car_damage(i, (int)(rel * 1.2f));
-                    car_damage(j, (int)(rel * 1.2f));
+                if(rel > 20) {
+                    car_damage(i, (int)(rel * 2.4f));
+                    car_damage(j, (int)(rel * 2.4f));
                     particle(P_SPARK, a->x + dx * 7, a->y + dy * 7, 0, 0, 0.2f);
                     if(i == G.p.car || j == G.p.car) {
                         sfx_crash(rel / 120);
@@ -710,7 +868,105 @@ static void update_cars(float dt) {
 static bool ped_walkable(float x, float y, bool fleeing) {
     uint8_t t = map_at(x, y);
     if(fleeing) return tile_walkable(t);
+    return t == T_FOOT || t == T_PARK || t == T_LOT || t == T_SAND || is_lane(t);
+}
+
+static bool calm_tile(uint8_t t) {
     return t == T_FOOT || t == T_PARK || t == T_LOT || t == T_SAND;
+}
+
+// Can someone walking in direction d step onto this tile? Pavements and squares, yes. A road
+// only at a crossing beside a junction, across the traffic, while their way has green.
+// Returns 0 no, 1 yes, 2 not yet (wait for the lights).
+static int may_enter(int tx, int ty, int d, bool on_road) {
+    uint8_t t = map_tile(tx, ty);
+    if(calm_tile(t)) return 1;
+    if(!is_lane(t)) return 0;
+    if(on_road) return 1; // already crossing: keep going
+    for(int k = 0; k < 4; k++) {
+        if((k & 1) == (d & 1)) continue; // the junction must be beside us, not ahead
+        if(!junction(tx + DX[k], ty + DY[k])) continue;
+        return light_state(tx + DX[k], ty + DY[k], d) == LIGHT_GREEN ? 1 : 2;
+    }
+    return 0;
+}
+
+// Walking: from tile to tile along the pavement, keeping to one side, stopping now and then.
+static void ped_walk(Ped* p, float speed, float dt) {
+    int tx = (int)(p->x / TILE), ty = (int)(p->y / TILE);
+    if(p->gx == 0 && p->gy == 0) {
+        p->gx = (int16_t)tx;
+        p->gy = (int16_t)ty;
+        p->dir = (uint8_t)(rng() % 4);
+    }
+    if(p->wait > 0) {
+        p->wait -= dt;
+        return;
+    }
+    float off = ((p->look % 21) - 10) * 1.1f;
+    int d = p->dir;
+    float gx = p->gx * TILE + TILE / 2.0f - DY[d] * off, gy = p->gy * TILE + TILE / 2.0f + DX[d] * off;
+    if(dist2(p->x, p->y, gx, gy) < 5 * 5) {
+        bool on_road = is_lane(map_tile(p->gx, p->gy));
+        int opts[4], n = 0, straight = 0;
+        for(int k = 0; k < 4; k++) {
+            if(k == (d + 2) % 4) continue;
+            // Halfway across a road: only straight on, to the other side.
+            if(on_road && k != d) continue;
+            int r = may_enter(p->gx + DX[k], p->gy + DY[k], k, on_road);
+            if(r == 1) {
+                opts[n++] = k;
+                straight |= k == d;
+            } else if(r == 2 && k == d && rng() % 100 < 70) {
+                p->wait = 1.0f; // red: wait at the kerb
+                return;
+            }
+        }
+        if(straight && rng() % 100 < 80) {
+            // carry on
+        } else if(n) {
+            p->dir = (uint8_t)opts[rng() % n];
+        } else {
+            p->dir = (uint8_t)((d + 2) % 4);
+        }
+        if(may_enter(p->gx + DX[p->dir], p->gy + DY[p->dir], p->dir, true) == 1 || !on_road) {
+            p->gx = (int16_t)(p->gx + DX[p->dir]);
+            p->gy = (int16_t)(p->gy + DY[p->dir]);
+        }
+        if(!on_road && rng() % 100 < 3) p->wait = 1.5f + rngf() * 3; // stop for a chat, a look in a window
+        return;
+    }
+    float want = m_atan2(gy - p->y, gx - p->x);
+    p->a = p->a + m_wrap_angle(want - p->a) * m_clamp(dt * 6, 0, 1);
+    float nx = p->x + m_cos(p->a) * speed * dt, ny = p->y + m_sin(p->a) * speed * dt;
+    if(ped_walkable(nx, ny, true)) {
+        p->x = nx;
+        p->y = ny;
+    } else {
+        // Somehow off course: start again from where we are.
+        p->gx = (int16_t)tx;
+        p->gy = (int16_t)ty;
+        p->dir = (uint8_t)((p->dir + 1 + rng() % 3) % 4);
+    }
+    p->anim += dt * speed / 30;
+}
+
+// A car coming straight at you: jump out of the way.
+static void ped_dodge(Ped* p) {
+    if(p->dodge > 0) return;
+    for(int k = 0; k < MAX_CARS; k++) {
+        const Car* c = &G.cars[k];
+        if(!c->active || dist2(c->x, c->y, p->x, p->y) > 34 * 34) continue;
+        float speed = m_sqrt(c->vx * c->vx + c->vy * c->vy);
+        if(speed < 8) continue;
+        float hx = c->vx / speed, hy = c->vy / speed;
+        float rx = p->x - c->x, ry = p->y - c->y;
+        float along = rx * hx + ry * hy, side = -rx * hy + ry * hx;
+        if(along <= 0 || m_abs(side) > 8) continue;
+        p->dodge = 0.7f;
+        p->a = m_atan2(hy, hx) + (side >= 0 ? PI / 2 : -PI / 2);
+        return;
+    }
 }
 
 static void update_peds(float dt) {
@@ -722,16 +978,30 @@ static void update_peds(float dt) {
             if(p->timer <= 0) p->active = false;
             continue;
         }
-        float speed = PED_SPEED;
-        if(p->kind == PED_COP) {
-            // Cops come for you; with two stars or more they shoot.
+        if(p->kind != PED_COP) ped_dodge(p);
+        if(p->dodge > 0) {
+            // Diving aside, fast.
+            p->dodge -= dt;
+            float nx = p->x + m_cos(p->a) * FLEE_SPEED * 1.4f * dt, ny = p->y + m_sin(p->a) * FLEE_SPEED * 1.4f * dt;
+            if(ped_walkable(nx, ny, true)) {
+                p->x = nx;
+                p->y = ny;
+            }
+            p->anim += dt * 2;
+            if(p->dodge <= 0) p->gx = p->gy = 0;
+        } else if(p->kind == PED_COP) {
+            // Cops come for you, round the corners if they have to; from two stars they shoot.
             float d = m_sqrt(dist2(p->x, p->y, G.p.x, G.p.y));
-            p->a = m_atan2(G.p.y - p->y, G.p.x - p->x);
-            speed = d > 10 ? 40 : 0;
+            float aim_x = G.p.x, aim_y = G.p.y;
+            if(d > 40 && !clear_line(p->x, p->y, G.p.x, G.p.y)) field_target(p->x, p->y, 2, &aim_x, &aim_y);
+            p->a = m_atan2(aim_y - p->y, aim_x - p->x);
+            float speed = d > 10 ? 20 : 0;
             if(G.p.wanted == 0) {
                 p->kind = PED_CIVIL;
                 p->state = PS_WALK;
-            } else if(G.p.wanted >= 2 && d < 120) {
+                p->gx = p->gy = 0;
+            } else if(G.p.wanted >= 2 && d < 120 && clear_line(p->x, p->y, G.p.x, G.p.y)) {
+                p->a = m_atan2(G.p.y - p->y, G.p.x - p->x);
                 p->shoot -= dt;
                 if(p->shoot <= 0) {
                     fire(p->x, p->y, p->a + (rngf() - 0.5f) * 0.35f, W_PISTOL, false);
@@ -740,36 +1010,41 @@ static void update_peds(float dt) {
                 if(d < 60) speed = 0;
             }
             if(d < 9 && G.p.car < 0 && G.p.wanted > 0) G.p.busted += dt * 2;
-        } else if(p->kind == PED_TARGET) {
-            speed = 12;
-            if(p->state == PS_FLEE) speed = FLEE_SPEED * 0.8f;
+            float nx = p->x + m_cos(p->a) * speed * dt, ny = p->y + m_sin(p->a) * speed * dt;
+            if(ped_walkable(nx, ny, true)) {
+                p->x = nx;
+                p->y = ny;
+            } else if(ped_walkable(nx, p->y, true)) {
+                p->x = nx;
+            } else if(ped_walkable(p->x, ny, true)) {
+                p->y = ny;
+            }
+            if(speed > 0) p->anim += dt * speed / 30;
         } else if(p->state == PS_FLEE) {
-            speed = FLEE_SPEED;
+            // Running away: straight off, swerving round anything in the way.
+            float speed = p->kind == PED_TARGET ? FLEE_SPEED * 0.8f : FLEE_SPEED;
+            p->timer -= dt;
+            if(p->timer <= 0) {
+                p->state = PS_WALK;
+                p->gx = p->gy = 0;
+            }
+            float nx = p->x + m_cos(p->a) * speed * dt, ny = p->y + m_sin(p->a) * speed * dt;
+            if(ped_walkable(nx, ny, true)) {
+                p->x = nx;
+                p->y = ny;
+            } else {
+                p->a += (rng() & 1 ? 1 : -1) * (PI / 2 + rngf() * 0.6f);
+            }
+            p->anim += dt * speed / 30;
+        } else {
+            ped_walk(p, p->kind == PED_TARGET ? PED_SPEED * 0.7f : PED_SPEED * (0.85f + (p->look & 7) * 0.04f), dt);
         }
-        p->timer -= dt;
-        if(p->timer <= 0) {
-            if(p->state == PS_FLEE) p->state = PS_WALK;
-            if(p->kind != PED_COP) p->a += (rngf() - 0.5f) * 2;
-            p->timer = 2 + rngf() * 4;
-        }
-        float nx = p->x + m_cos(p->a) * speed * dt, ny = p->y + m_sin(p->a) * speed * dt;
-        if(ped_walkable(nx, ny, p->state == PS_FLEE || p->kind == PED_COP)) {
-            p->x = nx;
-            p->y = ny;
-        } else if(p->kind != PED_COP) {
-            p->a += PI / 2 + rngf() * PI;
-        } else if(ped_walkable(nx, p->y, true)) {
-            p->x = nx;
-        } else if(ped_walkable(p->x, ny, true)) {
-            p->y = ny;
-        }
-        if(speed > 0) p->anim += dt * speed / 30;
         // Run over by a car?
         for(int k = 0; k < MAX_CARS; k++) {
             Car* c = &G.cars[k];
             if(!c->active || dist2(c->x, c->y, p->x, p->y) > 8 * 8) continue;
-            float s = m_sqrt(c->vx * c->vx + c->vy * c->vy);
-            if(s > 35) {
+            float sp = m_sqrt(c->vx * c->vx + c->vy * c->vy);
+            if(sp > 18) {
                 kill_ped(p, k == G.p.car);
                 break;
             }
@@ -906,7 +1181,7 @@ static void update_player(float dt) {
     if(p->hurt > 0) p->hurt -= dt;
     if(G.pressed & KEY_ENTER) {
         if(p->car >= 0) {
-            if(m_abs(G.cars[p->car].vx) + m_abs(G.cars[p->car].vy) < 60) exit_car();
+            if(m_abs(G.cars[p->car].vx) + m_abs(G.cars[p->car].vy) < 30) exit_car();
         } else {
             int c = nearest_car(ENTER_RANGE);
             if(c >= 0) enter_car(c);
@@ -1009,18 +1284,18 @@ static void place_pickups(void) {
     mem_set(G.pickups, 0, sizeof(G.pickups));
     static const uint8_t ROTATION[] = {W_PISTOL, W_SMG, W_SHOTGUN, W_PISTOL, W_ROCKET, W_SMG};
     for(int i = 0; i < GTF_WEAPON_COUNT && i < 6; i++) {
-        add_pickup(PU_WEAPON, ROTATION[i % 6], PTX(gtf_weapon_spots[i]) * TILE + 8.0f, PTY(gtf_weapon_spots[i]) * TILE + 8.0f);
+        add_pickup(PU_WEAPON, ROTATION[i % 6], PTX(gtf_weapon_spots[i]) * TILE + TILE / 2.0f, PTY(gtf_weapon_spots[i]) * TILE + TILE / 2.0f);
     }
     int hospitals = 0, police = 0, guns = 0;
     for(int i = 0; i < GTF_SHOP_COUNT; i++) {
         if(gtf_shops[i].type == 3 && hospitals < 5) {
-            add_pickup(PU_HEALTH, 0, PTX(gtf_shops[i]) * TILE + 8.0f, PTY(gtf_shops[i]) * TILE + 8.0f);
+            add_pickup(PU_HEALTH, 0, PTX(gtf_shops[i]) * TILE + TILE / 2.0f, PTY(gtf_shops[i]) * TILE + TILE / 2.0f);
             hospitals++;
         } else if(gtf_shops[i].type == 4 && police < 6) {
-            add_pickup(PU_ARMOR, 0, PTX(gtf_shops[i]) * TILE + 8.0f, PTY(gtf_shops[i]) * TILE + 8.0f);
+            add_pickup(PU_ARMOR, 0, PTX(gtf_shops[i]) * TILE + TILE / 2.0f, PTY(gtf_shops[i]) * TILE + TILE / 2.0f);
             police++;
         } else if(gtf_shops[i].type == 0 && guns < 6) {
-            add_pickup(PU_WEAPON, guns % 2 ? W_SHOTGUN : W_PISTOL, PTX(gtf_shops[i]) * TILE + 8.0f, PTY(gtf_shops[i]) * TILE + 8.0f);
+            add_pickup(PU_WEAPON, guns % 2 ? W_SHOTGUN : W_PISTOL, PTX(gtf_shops[i]) * TILE + TILE / 2.0f, PTY(gtf_shops[i]) * TILE + TILE / 2.0f);
             guns++;
         }
     }
@@ -1227,7 +1502,7 @@ static void manage_boats(void) {
     }
     if(boats >= 3) return;
     for(int i = 0; i < GTF_PIER_COUNT && boats < 3; i++) {
-        float px = PTX(gtf_piers[i]) * TILE + 8.0f, py = PTY(gtf_piers[i]) * TILE + 8.0f;
+        float px = PTX(gtf_piers[i]) * TILE + TILE / 2.0f, py = PTY(gtf_piers[i]) * TILE + TILE / 2.0f;
         float d = dist2(px, py, G.cam_x, G.cam_y);
         if(d > 520 * 520 || d < 260 * 260) continue;
         bool taken = false;
@@ -1292,6 +1567,7 @@ void world_update(float dt) {
     bool play = G.state == S_PLAY;
     G.time += dt;
     if(play) update_player(dt);
+    update_field(dt);
     update_cars(dt);
     update_peds(dt);
     update_heli(dt);
