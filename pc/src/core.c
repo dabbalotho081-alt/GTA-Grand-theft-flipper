@@ -148,9 +148,9 @@ char* fmt_money(char* buf, long v) {
 // of (run, u16) triples, kept packed and unpacked a chunk at a time); and the names themselves.
 
 extern const uint8_t asset_tiles[], asset_heights[], asset_style[], asset_roof[], asset_props[], asset_names[],
-    asset_streets[];
+    asset_streets[], asset_shape[];
 extern const uint32_t asset_tiles_size, asset_heights_size, asset_style_size, asset_roof_size, asset_props_size,
-    asset_names_size, asset_streets_size;
+    asset_names_size, asset_streets_size, asset_shape_size;
 
 long unpack_z(const uint8_t* file, uint32_t size, uint8_t* out, uint32_t out_len); // inflate.c
 
@@ -160,6 +160,8 @@ static uint8_t styles[MAP_H][MAP_W];
 static uint8_t roofs[MAP_H][MAP_W];
 static uint8_t props[MAP_H][MAP_W];
 static uint8_t names_rle[4 << 20];
+static uint8_t shapes[9 << 20]; // roof heights from Berlin's 3D model: 9 bytes per building tile
+static bool have_shapes;
 
 static uint32_t u32_at(const uint8_t* p) {
     return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -220,7 +222,44 @@ bool map_load(void) {
     if(n < 10 || names_rle[0] != 'G' || names_rle[3] != 'N') return false;
     int w = names_rle[4] | (names_rle[5] << 8), h = names_rle[6] | (names_rle[7] << 8);
     if(w != MAP_W || h != MAP_H) return false;
+    long sn = unpack_z(asset_shape, asset_shape_size, shapes, sizeof(shapes));
+    have_shapes = sn > 10 && shapes[0] == 'G' && shapes[3] == 'S';
     return load_streets();
+}
+
+// The real roof over a building tile: 3x3 heights above the ground in metres, rows north to
+// south, columns west to east. False where the 3D model has nothing.
+bool roof_samples(int tx, int ty, float out[9]) {
+    if(!have_shapes || tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H || tiles[ty][tx] != T_BUILDING) return false;
+    // A few chunks' worth of "where is each tile's entry", built on demand.
+    enum { SLOTS = 12 };
+    static int chunk_of[SLOTS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+    static uint32_t entry[SLOTS][MAP_CHUNK * MAP_CHUNK];
+    static int next;
+    const int cw = MAP_W / MAP_CHUNK;
+    int k = (ty / MAP_CHUNK) * cw + tx / MAP_CHUNK, slot = -1;
+    for(int i = 0; i < SLOTS; i++) {
+        if(chunk_of[i] == k) slot = i;
+    }
+    if(slot < 0) {
+        slot = next;
+        next = (next + 1) % SLOTS;
+        chunk_of[slot] = k;
+        uint32_t at = u32_at(shapes + 10 + 4 * k);
+        int bx = (tx / MAP_CHUNK) * MAP_CHUNK, by = (ty / MAP_CHUNK) * MAP_CHUNK;
+        for(int t = 0; t < MAP_CHUNK * MAP_CHUNK; t++) {
+            if(tiles[by + t / MAP_CHUNK][bx + t % MAP_CHUNK] == T_BUILDING) {
+                entry[slot][t] = at;
+                at += 9;
+            } else {
+                entry[slot][t] = 0;
+            }
+        }
+    }
+    const uint8_t* p = shapes + entry[slot][(ty % MAP_CHUNK) * MAP_CHUNK + tx % MAP_CHUNK];
+    if(!p[4]) return false;
+    for(int i = 0; i < 9; i++) out[i] = p[i] <= 200 ? p[i] * 0.5f : 100 + (p[i] - 200) * 3.0f;
+    return true;
 }
 
 uint8_t tile_style(int tx, int ty) {

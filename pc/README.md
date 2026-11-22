@@ -48,8 +48,11 @@ mouse.
 
 ## The buildings and streets
 
-Every building has its real footprint and height, and where OpenStreetMap knows them, its real
-roof shape (gabled, hipped, pyramid, dome), facade colour and material, and roof colour. The rest
+Every building in Berlin has its real shape and height from the city's official 3D building model
+(LoD2, measured from the air): real roofs, gables, towers, steps between taller and lower parts,
+and courtyards, sampled every 7 m or so. Buildings outside Berlin (in Brandenburg, round BER) use
+OpenStreetMap's roof shapes instead. Facade colours and materials and roof colours come from
+OpenStreetMap where it knows them. The rest
 are filled in from the kind of building: Gruenderzeit plaster with framed windows and cornices,
 brick, glass office towers that light up floor by floor at night, Plattenbau panels, warehouses,
 stone churches and public buildings. Houses get pitched tiled roofs and chimneys.
@@ -123,6 +126,14 @@ when the game starts.
 python3 tools/gen_city.py Berlin.osm.pbf preview.png   # from https://download.bbbike.org/osm/bbbike/Berlin/
 ```
 
+For the real building shapes, first download Berlin's LoD2 tiles (the zip files listed at
+https://gdi.berlin.de/data/a_lod2/atom/0.atom, about 2 GB) into a folder, then:
+
+```sh
+python3 tools/gen_lod2.py lod2_folder lod2.npy            # needs pyproj; about a minute
+python3 tools/gen_city.py Berlin.osm.pbf preview.png lod2.npy
+```
+
 Tests run natively with gcc on Linux:
 
 ```sh
@@ -154,5 +165,7 @@ gcc -O2 -Isrc test/gl_shots.c platform/gl.c $SRC -o test/gl_shots -lEGL -lm && .
 ## Credits
 
 Map data © OpenStreetMap contributors, available under the Open Database Licence (ODbL 1.0).
+Building shapes: 3D-Gebäudemodelle im Level of Detail 2 (LoD 2), Geoportal Berlin, under the
+Datenlizenz Deutschland – Zero – Version 2.0.
 The text uses the DejaVu Sans fonts (Bitstream Vera licence). All music, missions, graphics and
 characters are original to GTF.

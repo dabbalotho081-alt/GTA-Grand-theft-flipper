@@ -233,6 +233,12 @@ static Roof roof_of(int tx, int ty) {
 static float top_at(int tx, int ty) {
     uint8_t t = tl(tx, ty);
     if(t != T_BUILDING) return tile_ground(t);
+    float rs[9];
+    if(roof_samples(tx, ty, rs)) {
+        float lo = rs[0];
+        for(int i = 1; i < 9; i++) lo = rs[i] < lo ? rs[i] : lo;
+        return lo * HEIGHT_UNITS_PER_M;
+    }
     if(roof_shape(tx, ty) == ROOF_FLAT) return roof_height(tx, ty);
     return roof_of(tx, ty).eave;
 }
@@ -307,6 +313,8 @@ static void pitched_roof(int tx, int ty) {
 
 static void edge_walls(int tx, int ty) {
     uint8_t t = tl(tx, ty);
+    float rs[9];
+    if(t == T_BUILDING && roof_samples(tx, ty, rs)) return; // real_building() draws its own
     float h = top_at(tx, ty);
     float x0 = tx * TILE, z0 = ty * TILE, x1 = x0 + TILE, z1 = z0 + TILE;
     for(int d = 0; d < 4; d++) {
@@ -375,6 +383,132 @@ static void markings(int tx, int ty) {
         bool left = tl(tx - 1, ty) == T_ROAD, right = tl(tx + 1, ty) == T_ROAD;
         float x = !left && !right ? sx + c : (right && !left ? sx + TILE : -1);
         if(x >= 0) for(int i = 0; i < 2; i++) mb_flat(x, y, sz + 12 + i * 24, 0.6f, PI / 2, 10, paint, MAT_PLAIN);
+    }
+}
+
+// --- Buildings as they really are (Berlin's 3D model) --------------------------------------------------
+
+// Roof height (units) at grid point (row i, column j) of a tile, or -1 if it has no real roof.
+static float sample_at(int tx, int ty, int i, int j) {
+    float rs[9];
+    if(!roof_samples(tx, ty, rs)) return -1;
+    return rs[i * 3 + j] * HEIGHT_UNITS_PER_M;
+}
+
+// A tile of real building: its roof over a 3x3 grid of measured heights, and walls up to the roof
+// line wherever the neighbour is lower (so gable ends and steps come out as they are).
+static void real_building(int tx, int ty) {
+    float rs[9];
+    roof_samples(tx, ty, rs);
+    float x0 = tx * TILE, z0 = ty * TILE;
+    V3 p[3][3];
+    for(int i = 0; i < 3; i++) {
+        for(int j = 0; j < 3; j++) {
+            float hh = rs[i * 3 + j] * HEIGHT_UNITS_PER_M;
+            p[i][j] = v3(x0 + j * TILE / 2.0f, hh < 6 ? 6 : hh, z0 + i * TILE / 2.0f);
+        }
+    }
+    Col rc = roof_colour(tx, ty);
+    int mat;
+    Col fc = facade_of(tx, ty, &mat);
+    // Each quarter of the tile: a sloping roof between its four heights, unless they jump by more
+    // than a roof could slope (a tower beside a lower wing), in which case it's steps: a flat
+    // piece at each height with walls between them.
+    const float STEP = 9 * HEIGHT_UNITS_PER_M;
+    for(int i = 0; i < 2; i++) {
+        for(int j = 0; j < 2; j++) {
+            V3 c[4] = {p[i][j], p[i][j + 1], p[i + 1][j + 1], p[i + 1][j]};
+            float lo = c[0].y, hi = c[0].y;
+            for(int k = 1; k < 4; k++) {
+                lo = c[k].y < lo ? c[k].y : lo;
+                hi = c[k].y > hi ? c[k].y : hi;
+            }
+            if(hi - lo <= STEP) {
+                roof_tri(c[0], c[1], c[2], rc);
+                roof_tri(c[0], c[2], c[3], rc);
+                continue;
+            }
+            float mx = (c[0].x + c[1].x) / 2, mz = (c[0].z + c[3].z) / 2;
+            float sx0[4] = {c[0].x, mx, mx, c[0].x}, sx1[4] = {mx, c[1].x, c[1].x, mx};
+            float sz0[4] = {c[0].z, c[0].z, mz, mz}, sz1[4] = {mz, mz, c[3].z, c[3].z};
+            for(int k = 0; k < 4; k++) {
+                float y = c[k].y;
+                mb_quad(v3(sx0[k], y, sz0[k]), v3(sx0[k], y, sz1[k]), v3(sx1[k], y, sz1[k]), v3(sx1[k], y, sz0[k]), v3(0, 1, 0), rc, MAT_ROOF);
+            }
+            // Walls between neighbouring pieces at different heights (0-1 and 3-2 share x = mx,
+            // 0-3 and 1-2 share z = mz).
+            static const int PAIRS[4][2] = {{0, 1}, {3, 2}, {0, 3}, {1, 2}};
+            for(int k = 0; k < 4; k++) {
+                float ya = c[PAIRS[k][0]].y, yb = c[PAIRS[k][1]].y;
+                if(m_abs(ya - yb) < 0.5f) continue;
+                float top = ya > yb ? ya : yb, bot = ya > yb ? yb : ya;
+                if(k < 2) {
+                    float z0w = k == 0 ? c[0].z : mz, z1w = k == 0 ? mz : c[3].z;
+                    mb_quad(v3(mx, bot, z0w), v3(mx, bot, z1w), v3(mx, top, z1w), v3(mx, top, z0w), v3(ya > yb ? 1.0f : -1.0f, 0, 0), fc, mat);
+                } else {
+                    float x0w = k == 2 ? c[0].x : mx, x1w = k == 2 ? mx : c[1].x;
+                    mb_quad(v3(x0w, bot, mz), v3(x1w, bot, mz), v3(x1w, top, mz), v3(x0w, top, mz), v3(0, 0, ya > yb ? 1.0f : -1.0f), fc, mat);
+                }
+            }
+        }
+    }
+    // Each side: our three edge points, and what's below them on the other side.
+    static const int SIDE[4][3][2] = {
+        {{0, 0}, {0, 1}, {0, 2}}, {{0, 2}, {1, 2}, {2, 2}}, {{2, 0}, {2, 1}, {2, 2}}, {{0, 0}, {1, 0}, {2, 0}}};
+    static const int OPP[4] = {2, 3, 0, 1};
+    for(int d = 0; d < 4; d++) {
+        int nx = tx + NX[d], ny = ty + NZ[d];
+        uint8_t nt = tl(nx, ny);
+        float lo[3];
+        for(int k = 0; k < 3; k++) {
+            if(nt == T_BUILDING) {
+                const int* q = SIDE[OPP[d]][k];
+                float sh = sample_at(nx, ny, q[0], q[1]);
+                lo[k] = sh >= 0 ? sh : top_at(nx, ny);
+            } else {
+                lo[k] = nt == T_WATER ? H_BED : tile_ground(nt);
+            }
+        }
+        V3 n = v3(NX[d], 0, NZ[d]);
+        for(int k = 0; k < 2; k++) {
+            V3 a = p[SIDE[d][k][0]][SIDE[d][k][1]], b = p[SIDE[d][k + 1][0]][SIDE[d][k + 1][1]];
+            // A step along the edge: two flat-topped halves, matching the roof pieces.
+            int halves = m_abs(a.y - b.y) > STEP ? 2 : 1;
+            for(int hf = 0; hf < halves; hf++) {
+                V3 ea = a, eb = b;
+                float la = lo[k], lb = lo[k + 1];
+                if(halves == 2) {
+                    V3 m = v3((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
+                    float lm = (lo[k] + lo[k + 1]) / 2;
+                    if(hf == 0) {
+                        eb = v3(m.x, a.y, m.z);
+                        lb = lm;
+                    } else {
+                        ea = v3(m.x, b.y, m.z);
+                        la = lm;
+                    }
+                }
+                la = la < ea.y ? la : ea.y;
+                lb = lb < eb.y ? lb : eb.y;
+                if(la >= ea.y - 0.01f && lb >= eb.y - 0.01f) continue;
+                mb_quad(v3(ea.x, la, ea.z), v3(eb.x, lb, eb.z), eb, ea, n, fc, mat);
+            }
+        }
+    }
+    // A flat roof gets a parapet round its open edges.
+    float hi = rs[0], lw = rs[0];
+    for(int i = 1; i < 9; i++) {
+        hi = rs[i] > hi ? rs[i] : hi;
+        lw = rs[i] < lw ? rs[i] : lw;
+    }
+    if(hi - lw < 0.6f) {
+        float rh = p[1][1].y, x = x0 + TILE / 2.0f, z = z0 + TILE / 2.0f;
+        for(int d = 0; d < 4; d++) {
+            if(top_at(tx + NX[d], ty + NZ[d]) >= rh - 0.5f) continue;
+            float ex = x + NX[d] * (TILE / 2.0f - 1.2f), ez = z + NZ[d] * (TILE / 2.0f - 1.2f);
+            float hx = NX[d] ? 1.2f : TILE / 2.0f, hz = NZ[d] ? 1.2f : TILE / 2.0f;
+            mb_box(v3(ex - hx, rh, ez - hz), v3(ex + hx, rh + 3.5f, ez + hz), shade_col(rc), MAT_PLAIN);
+        }
     }
 }
 
@@ -551,7 +685,10 @@ static void build_chunk(int cx, int cy) {
             edge_walls(tx, ty);
             if(t != T_BUILDING && t != T_WATER) furniture(tx, ty, h);
             float x = tx * TILE + TILE / 2.0f, z = ty * TILE + TILE / 2.0f;
-            if(t == T_BUILDING && roof_shape(tx, ty) != ROOF_FLAT) {
+            float rsamp[9];
+            if(t == T_BUILDING && roof_samples(tx, ty, rsamp)) {
+                real_building(tx, ty);
+            } else if(t == T_BUILDING && roof_shape(tx, ty) != ROOF_FLAT) {
                 pitched_roof(tx, ty);
             } else if(t == T_BUILDING) {
                 float rh = roof_height(tx, ty);

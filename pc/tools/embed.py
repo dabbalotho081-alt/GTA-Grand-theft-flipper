@@ -9,7 +9,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FILES = [("asset_tiles", "pc/data/tiles.z"), ("asset_heights", "pc/data/heights.z"),
          ("asset_style", "pc/data/style.z"), ("asset_roof", "pc/data/roof.z"), ("asset_props", "pc/data/props.z"),
-         ("asset_names", "pc/data/names.z"), ("asset_streets", "pc/data/streets.z"),
+         ("asset_names", "pc/data/names.z"), ("asset_streets", "pc/data/streets.z"), ("asset_shape", "pc/data/shape.z"),
          ("asset_missions", "files/missions.bin"), ("asset_briefings", "files/briefings.txt"),
          ("asset_music", "files/music.gtfsong")]
 
