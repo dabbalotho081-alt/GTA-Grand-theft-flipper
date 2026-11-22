@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Packs the game's data files into C arrays (pc/build/assets.c) so the Windows .exe and the
 web page are each a single file. The data comes from the Flipper version's generators:
-the Berlin map (OpenStreetMap, ODbL), missions, briefings and the radio songs."""
+the 3D Berlin map from pc/tools/gen_city.py (OpenStreetMap, ODbL), and the Flipper
+version's missions, briefings and radio songs."""
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-FILES = [("asset_map", "files/berlin.gtfmap"), ("asset_missions", "files/missions.bin"),
-         ("asset_briefings", "files/briefings.txt"), ("asset_music", "files/music.gtfsong")]
+FILES = [("asset_tiles", "pc/data/city.tiles"), ("asset_heights", "pc/data/city.heights"),
+         ("asset_names", "pc/data/city.names"), ("asset_streets", "pc/data/streets.txt"),
+         ("asset_missions", "files/missions.bin"), ("asset_briefings", "files/briefings.txt"),
+         ("asset_music", "files/music.gtfsong")]
 
 
 def main():

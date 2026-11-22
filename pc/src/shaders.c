@@ -110,11 +110,11 @@ const char* const SHADER_WORLD_FS =
     "  if (m == 4) base *= tint;\n"
     "  if (m == 1) {\n"
     "    vec2 t = abs(n.x) > abs(n.z) ? vec2(vPos.z, vPos.y) : vec2(vPos.x, vPos.y);\n"
-    "    vec2 g = t / vec2(7.0, 10.0);\n"
+    "    vec2 g = t / vec2(5.0, 5.3);\n"
     "    vec2 f = fract(g), id = floor(g);\n"
     "    float bld = hash(floor(vPos.xz / 48.0));\n"
-    "    bool win = f.x > 0.28 && f.x < 0.72 && f.y > 0.3 && f.y < 0.8 && vPos.y > 4.0;\n"
-    "    if (vPos.y < 8.0 && vPos.y > 1.2 && f.x > 0.12 && f.x < 0.88 && hash(vec2(id.x, 7.0) + bld) > 0.35) {\n" /* shop fronts */
+    "    bool win = f.x > 0.25 && f.x < 0.75 && f.y > 0.25 && f.y < 0.8 && vPos.y > 6.5;\n"
+    "    if (vPos.y < 6.0 && vPos.y > 1.2 && f.x > 0.12 && f.x < 0.88 && hash(vec2(id.x, 7.0) + bld) > 0.35) {\n" /* shop fronts */
     "      base = vec3(0.03, 0.035, 0.045); refl = 0.15; spec = 0.8; gloss = 120.0;\n"
     "      emis = mix(vec3(1.0, 0.7, 0.4), vec3(0.5, 0.8, 1.0), step(0.7, hash(id + 9.1))) * step(0.5, hash(id + 3.7)) * night * 0.55;\n"
     "    } else if (win) {\n"

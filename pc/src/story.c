@@ -152,7 +152,8 @@ static void begin_step(void) {
     const Step* s = cur();
     G.has_target = false;
     G.target_car = -1;
-    G.step_time = s->time;
+    // The PC city is twice as detailed as the Flipper's, so races get more time.
+    G.step_time = s->type == StepSurvive ? s->time : s->time * 1.8f;
     targets_spawned = 0;
     wrong_vehicle_told = false;
     if(s->wanted) set_wanted(s->wanted);

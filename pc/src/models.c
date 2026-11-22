@@ -1,14 +1,23 @@
 // Vehicles, people and props, built from boxes when the game starts, and Berlin's landmarks.
 // Model space: +x is forward, +y up, +z the right-hand side; the origin is on the ground.
 #include "render3d.h"
+#include "landmark_pos.h"
 
 static int car_mesh[GTF_CAR_MODEL_COUNT];
 static int police_mesh, lightbar_mesh, tank_hull, tank_turret;
 static int ped_upper[5], ped_leg;
 static int heli_body, heli_rotor;
-static int cube_mesh, ring_mesh, landmark_mesh;
+static int cube_mesh, ring_mesh;
 
-static const float IDENT[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+// Landmarks: each its own mesh, built around the origin, placed and scaled when drawn.
+typedef struct {
+    int mesh;
+    float x, z, scale;
+} Landmark;
+#define MAX_LANDMARKS 8
+static Landmark landmarks[MAX_LANDMARKS];
+static int landmark_count;
+
 
 const Col CAR_PAINT[12] = {
     {0.78f, 0.16f, 0.16f, 1}, {0.16f, 0.35f, 0.75f, 1}, {0.90f, 0.78f, 0.24f, 1}, {0.24f, 0.59f, 0.31f, 1},
@@ -197,8 +206,35 @@ static void build_heli(void) {
 
 // --- Landmarks ---------------------------------------------------------------------------------------------
 
-static bool at(const char* name, float* x, float* z) {
+// Where a landmark is: its real position from OpenStreetMap if the map generator found it,
+// otherwise the game's place for it.
+static bool landmark_xy(const char* name, float* x, float* z) {
+    for(int i = 0; i < (int)(sizeof(LANDMARK_POS) / sizeof(LANDMARK_POS[0])); i++) {
+        if(str_eq(LANDMARK_POS[i].name, name)) {
+            *x = LANDMARK_POS[i].tx * TILE;
+            *z = LANDMARK_POS[i].ty * TILE;
+            return true;
+        }
+    }
     return place_xy(name, x, z);
+}
+
+// Starts a landmark mesh at the named place; the model is then built around (0, 0).
+static bool at(const char* name, float* x, float* z) {
+    Landmark* l = &landmarks[landmark_count];
+    if(landmark_count >= MAX_LANDMARKS || !landmark_xy(name, &l->x, &l->z)) return false;
+    *x = 0;
+    *z = 0;
+    l->scale = 1;
+    mb_begin();
+    return true;
+}
+
+static void landmark_done(float scale) {
+    Landmark* l = &landmarks[landmark_count];
+    l->scale = scale;
+    l->mesh = mb_upload(-1);
+    if(l->mesh >= 0) landmark_count++;
 }
 
 static void fernsehturm(void) {
@@ -211,9 +247,10 @@ static void fernsehturm(void) {
     mb_cylinder(v3(x, 333, z), 26.6f, 26.6f, 7, 16, col(1, 1, 1), MAT_GLASS, false);
     mb_cylinder(v3(x, 364, z), 4, 3, 20, 8, concrete, MAT_CONCRETE, false);
     for(int i = 0; i < 6; i++) {
-        mb_cylinder(v3(x, 384 + i * 14, z), 2.6f - i * 0.3f, 2.4f - i * 0.3f, 14, 6, i % 2 ? col(0.9f, 0.9f, 0.9f) : col(0.8f, 0.15f, 0.12f), MAT_PLAIN, false);
+        mb_cylinder(v3(x, 384 + i * 34, z), 2.8f - i * 0.35f, 2.5f - i * 0.35f, 34, 6, i % 2 ? col(0.9f, 0.9f, 0.9f) : col(0.8f, 0.15f, 0.12f), MAT_PLAIN, false);
     }
-    mb_box(v3(x - 1.2f, 468, z - 1.2f), v3(x + 1.2f, 470.5f, z + 1.2f), col(1, 0.1f, 0.05f), MAT_LIGHT);
+    mb_box(v3(x - 1.2f, 588, z - 1.2f), v3(x + 1.2f, 590.5f, z + 1.2f), col(1, 0.1f, 0.05f), MAT_LIGHT);
+    landmark_done(1); // 368 m at 1.6 units per metre
 }
 
 static void brandenburger_tor(void) {
@@ -234,6 +271,7 @@ static void brandenburger_tor(void) {
     mb_box(v3(x - 5, 63, z - 6), v3(x + 4, 66, z + 6), bronze, MAT_PLAIN);
     for(int i = 0; i < 4; i++) mb_box(v3(x + 1, 66, z - 5.5f + i * 3), v3(x + 6, 70, z - 4 + i * 3), bronze, MAT_PLAIN);
     mb_box(v3(x - 3, 66, z - 1), v3(x - 1, 75, z + 1), bronze, MAT_PLAIN);
+    landmark_done(0.56f);
 }
 
 static void siegessaeule(void) {
@@ -246,6 +284,7 @@ static void siegessaeule(void) {
     mb_cylinder(v3(x, 180, z), 3, 2.5f, 12, 8, gold, MAT_PLAIN, true);
     mb_box(v3(x - 1.5f, 186, z - 7), v3(x + 1.5f, 189, z + 7), gold, MAT_PLAIN); // wings
     mb_sphere(v3(x, 194, z), 2, 3, 6, gold, MAT_PLAIN);
+    landmark_done(0.55f);
 }
 
 static void funkturm(void) {
@@ -259,6 +298,7 @@ static void funkturm(void) {
     mb_cylinder(v3(x, 0, z), 18, 3, 420, 4, steel, MAT_PLAIN, false);
     mb_box(v3(x - 9, 160, z - 9), v3(x + 9, 172, z + 9), col(0.85f, 0.85f, 0.8f), MAT_FACADE);
     mb_box(v3(x - 0.8f, 420, z - 0.8f), v3(x + 0.8f, 422, z + 0.8f), col(1, 0.1f, 0.05f), MAT_LIGHT);
+    landmark_done(0.56f);
 }
 
 static void gedaechtniskirche(void) {
@@ -270,12 +310,13 @@ static void gedaechtniskirche(void) {
     mb_box(v3(x - 14, 120, z - 14), v3(x + 4, 136, z + 2), stone, MAT_CONCRETE);
     mb_box(v3(x - 14, 136, z - 14), v3(x - 6, 146, z - 4), stone, MAT_CONCRETE);
     // The new octagonal church beside it: blue glass.
-    mb_cylinder(v3(x + 40, 0, z), 18, 18, 60, 8, col(0.2f, 0.3f, 0.7f), MAT_LIGHT, true);
+    mb_cylinder(v3(x - 45, 0, z), 18, 18, 40, 8, col(0.2f, 0.3f, 0.7f), MAT_LIGHT, true);
+    landmark_done(0.8f);
 }
 
 static void reichstag(void) {
     float x, z;
-    if(!at("Reichstag", &x, &z)) return;
+    if(!landmark_xy("Reichstag", &x, &z)) return;
     // The glass dome sits on the highest roof nearby.
     int tx = (int)x / TILE, ty = (int)z / TILE;
     float best = 0;
@@ -291,9 +332,15 @@ static void reichstag(void) {
         }
     }
     if(best <= 0) return;
-    float cx = bx * TILE + TILE / 2.0f, cz = by * TILE + TILE / 2.0f;
+    Landmark* l = &landmarks[landmark_count];
+    if(landmark_count >= MAX_LANDMARKS) return;
+    l->x = bx * TILE + TILE / 2.0f;
+    l->z = by * TILE + TILE / 2.0f;
+    mb_begin();
+    float cx = 0, cz = 0;
     mb_cylinder(v3(cx, best, cz), 16, 16, 4, 12, col(0.8f, 0.78f, 0.72f), MAT_CONCRETE, true);
     mb_sphere(v3(cx, best + 4, cz), 15, 6, 12, col(1, 1, 1), MAT_GLASS);
+    landmark_done(1);
 }
 
 // --- Setup and drawing -------------------------------------------------------------------------------------
@@ -331,14 +378,12 @@ void models_init(void) {
     mb_begin();
     mb_cylinder(v3(0, 0, 0), 1, 1, 1, 20, col(1, 1, 1), MAT_LIGHT, false);
     ring_mesh = mb_upload(-1);
-    mb_begin();
     fernsehturm();
     brandenburger_tor();
     siegessaeule();
     funkturm();
     gedaechtniskirche();
     reichstag();
-    landmark_mesh = mb_upload(-1);
 }
 
 static void draw(int mesh, M4 m, Col tint, int mode) {
@@ -347,9 +392,12 @@ static void draw(int mesh, M4 m, Col tint, int mode) {
 }
 
 void draw_landmarks(V3 eye) {
-    (void)eye;
-    static const float WHITE[4] = {1, 1, 1, 1};
-    if(landmark_mesh >= 0) gpu_draw(landmark_mesh, IDENT, WHITE, DRAW_OPAQUE);
+    for(int i = 0; i < landmark_count; i++) {
+        const Landmark* l = &landmarks[i];
+        float dx = l->x - eye.x, dz = l->z - eye.z;
+        if(dx * dx + dz * dz > 6000.0f * 6000.0f) continue;
+        draw(l->mesh, m_place(l->x, 0, l->z, 0, l->scale, l->scale, l->scale), col(1, 1, 1), DRAW_OPAQUE);
+    }
 }
 
 void draw_car3d(int i, float y) {

@@ -14,12 +14,21 @@
 #define SW 480
 #define SH 270
 #define TILE 16 // world units (pixels at 1x) per map tile
-#define MAP_W GTF_MAP_TILES_W
-#define MAP_H GTF_MAP_TILES_H
+// The PC map (pc/data, from pc/tools/gen_city.py) has twice the detail of the Flipper one: about
+// 14 m of real Berlin per tile. Places in gtf_map_data.c are Flipper tiles, so they're doubled.
+#define MAP_W 3328
+#define MAP_H 2752
+#define MAP_CHUNK 32
+#define PLACE_K 2
+#define PTX(p) ((p).tx * PLACE_K + PLACE_K / 2)
+#define PTY(p) ((p).ty * PLACE_K + PLACE_K / 2)
+#define METRES_PER_TILE 14.1f
+#define HEIGHT_UNITS_PER_M 1.6f // buildings are a little taller than true scale, like the cars
 #define WORLD_W (MAP_W * TILE)
 #define WORLD_H (MAP_H * TILE)
 
-enum { T_BUILDING, T_ROAD, T_STREET, T_FOOT, T_PARK, T_WATER, T_RUNWAY, T_APRON };
+enum { T_BUILDING, T_ROAD, T_STREET, T_FOOT, T_PARK, T_WATER, T_RUNWAY, T_APRON, T_RAIL, T_LOT, T_FOREST, T_SAND };
+#define TILE_TYPES 12
 
 // --- Platform interface --------------------------------------------------------------------------
 
@@ -88,16 +97,18 @@ static inline uint8_t map_at(float x, float y) {
     return map_tile((int)x / TILE, (int)y / TILE);
 }
 static inline bool tile_drivable(uint8_t t) {
-    return t == T_ROAD || t == T_STREET || t == T_FOOT || t == T_RUNWAY || t == T_APRON;
+    return t == T_ROAD || t == T_STREET || t == T_FOOT || t == T_RUNWAY || t == T_APRON || t == T_RAIL || t == T_LOT ||
+           t == T_SAND || t == T_PARK;
 }
 static inline bool tile_walkable(uint8_t t) {
-    return tile_drivable(t) || t == T_PARK;
+    return tile_drivable(t) || t == T_FOREST;
 }
-int building_height(int tx, int ty); // 0 for non-buildings, else 1..7 storeys
+float building_metres(int tx, int ty); // real height of the building on a tile, 0 if none
+const char* street_name(int tx, int ty); // "" where there isn't one
 uint32_t hash_xy(int x, int y);
 bool place_xy(const char* name, float* x, float* y); // landmark or district centre
 const char* district_at(float x, float y);
-bool nearest_tile(float x, float y, int radius, uint8_t want_mask, float* ox, float* oy);
+bool nearest_tile(float x, float y, int radius, uint16_t want_mask, float* ox, float* oy);
 #define TM(t) (1u << (t))
 
 // --- Entities --------------------------------------------------------------------------------------
@@ -252,6 +263,8 @@ typedef struct {
     int peds_killed, cars_stolen, cops_killed;
     // The city map screen.
     float map_x, map_y;
+    int map_zoom; // 0 whole city .. 4 street level
+    int map_pick; // the landmark Q last jumped to
     float title_time;
     float mouse_dx; // mouse movement since the last frame (turns you on foot)
     float state_time; // seconds in the current state
@@ -290,6 +303,19 @@ void story_car_destroyed(int car);
 const char* story_objective(void);
 void story_continue(void); // from the briefing into the mission
 void save_game(void);
+
+// GPS (nav.c).
+enum { NAV_WAYPOINT, NAV_MISSION };
+enum { NAV_NONE, NAV_STRAIGHT, NAV_LEFT, NAV_RIGHT, NAV_ARRIVE };
+void nav_set(float x, float y, int kind);
+void nav_clear(void);
+bool nav_active(int* kind, float* x, float* y);
+void nav_set_auto(bool on); // route to mission objectives by itself
+bool nav_auto(void);
+void nav_update(float dt);
+int nav_path(int* from, const int16_t** xs, const int16_t** ys); // cells; nav_cell_x turns one into map units
+float nav_cell_x(int c);
+int nav_next(float* metres, const char** street, float* total_m);
 
 void audio_init(void);
 void audio_radio(int station); // -1 off

@@ -11,10 +11,25 @@
 #define C_RED RGB(230, 60, 55)
 #define C_BLUE RGB(80, 150, 255)
 
-static const uint32_t MINI[8] = {
-    RGB(58, 56, 62), RGB(150, 150, 150), RGB(118, 118, 120), RGB(96, 94, 92),
-    RGB(62, 118, 60), RGB(52, 92, 150), RGB(130, 130, 130), RGB(105, 105, 108),
+static const uint32_t MINI[TILE_TYPES] = {
+    RGB(58, 56, 62),  RGB(160, 158, 150), RGB(124, 124, 122), RGB(96, 94, 92),
+    RGB(62, 118, 60), RGB(52, 92, 150),   RGB(130, 130, 130), RGB(105, 105, 108),
+    RGB(100, 80, 64), RGB(86, 84, 82),    RGB(44, 92, 50),    RGB(200, 185, 140),
 };
+// The city map: lighter, like a paper map.
+static const uint32_t PAPER[TILE_TYPES] = {
+    RGB(150, 140, 150), RGB(255, 236, 180), RGB(250, 250, 246), RGB(214, 210, 204),
+    RGB(170, 214, 150), RGB(130, 180, 230), RGB(170, 170, 176), RGB(200, 200, 204),
+    RGB(150, 120, 104), RGB(226, 222, 214), RGB(132, 186, 120), RGB(240, 226, 180),
+};
+#define C_ROUTE_WP RGB(200, 90, 255)
+#define C_ROUTE_MISSION RGB(255, 200, 60)
+
+static uint32_t route_colour(void) {
+    int k = NAV_WAYPOINT;
+    nav_active(&k, NULL, NULL);
+    return k == NAV_WAYPOINT ? C_ROUTE_WP : C_ROUTE_MISSION;
+}
 
 static void panel(int x, int y, int w, int h) {
     blend_rect(x, y, w, h, C_DARK, 170);
@@ -34,7 +49,7 @@ static void fmt_time(char* buf, int secs) {
 #define RADAR_X (10 + RADAR_R)
 #define RADAR_Y (SH - 10 - RADAR_R)
 
-#define RADAR_TILES 1.5f // map tiles per layout pixel
+#define RADAR_TILES 2.5f // map tiles per layout pixel
 
 // Map offset (in tiles) to radar pixels, turned so that up is the way the camera looks.
 static void radar_xy(float dx, float dy, float* rx, float* ry) {
@@ -71,10 +86,34 @@ static void draw_radar(void) {
             } else {
                 float f = -y * step, r = x * step;
                 float tx = G.p.x / TILE + f * c - r * s, ty = G.p.y / TILE + f * s + r * c;
-                col = MINI[map_tile((int)tx, (int)ty) & 7];
+                col = MINI[map_tile((int)tx, (int)ty) % TILE_TYPES];
             }
             hpx_blend(cx + x, cy + y, col, 215);
         }
+    }
+    // The GPS route.
+    int from;
+    const int16_t *px, *py;
+    int n = nav_path(&from, &px, &py);
+    if(n) {
+        uint32_t rc = route_colour();
+        float lx = 0, ly = 0;
+        bool have = false;
+        for(int i = from; i < n; i++) {
+            float rx, ry;
+            radar_xy((nav_cell_x(px[i]) - G.p.x) / TILE, (nav_cell_x(py[i]) - G.p.y) / TILE, &rx, &ry);
+            if(rx * rx + ry * ry > (RADAR_R - 4) * (RADAR_R - 4)) break;
+            if(have) {
+                float dx = rx - lx, dy = ry - ly, len = m_sqrt(dx * dx + dy * dy);
+                fill_rotated(RADAR_X + (lx + rx) / 2, RADAR_Y + (ly + ry) / 2, len + 1.2f, 1.8f, m_atan2(dy, dx), rc, 256);
+            }
+            lx = rx;
+            ly = ry;
+            have = true;
+        }
+        int k;
+        float wx, wy;
+        if(nav_active(&k, &wx, &wy)) radar_blip(wx, wy, rc, 5, true);
     }
     for(int i = 0; i < MAX_CARS; i++) {
         const Car* car = &G.cars[i];
@@ -190,6 +229,61 @@ void render_hud(void) {
     }
 
     draw_radar();
+    // The street you're on, over the radar, and the GPS's next instruction above it.
+    const char* street = street_name((int)(G.p.x / TILE), (int)(G.p.y / TILE));
+    static char last_street[48];
+    if(street[0]) {
+        int i = 0;
+        for(; street[i] && i < 47; i++) last_street[i] = street[i];
+        last_street[i] = 0;
+    }
+    if(last_street[0]) text_outline(&font_small, 10, RADAR_Y - RADAR_R - 14, last_street, C_WHITE, C_DARK);
+    float metres, total;
+    const char* onto;
+    int turn = nav_next(&metres, &onto, &total);
+    if(turn != NAV_NONE) {
+        int py0 = RADAR_Y - RADAR_R - 48;
+        panel(6, py0, 190, 32);
+        uint32_t rc = route_colour();
+        // An arrow: up, bent left or right, or a flag for the destination.
+        float ax = 22, ay = py0 + 16;
+        if(turn == NAV_ARRIVE) {
+            fill_rect((int)ax - 1, (int)ay - 9, 2, 18, rc);
+            V2 flag[3] = {{ax + 1, ay - 9}, {ax + 10, ay - 5}, {ax + 1, ay - 1}};
+            fill_poly(flag, 3, rc, 256);
+        } else {
+            float dir = turn == NAV_LEFT ? -PI / 2 : turn == NAV_RIGHT ? 0 : -PI / 4;
+            fill_rotated(ax, ay + 4, 9, 3, -PI / 2, rc, 256);
+            float hx = ax + (turn == NAV_LEFT ? -3 : turn == NAV_RIGHT ? 3 : 0), hy = ay - 2;
+            float ca = m_cos(dir + (turn == NAV_STRAIGHT ? -PI / 4 : 0)), sa = m_sin(dir + (turn == NAV_STRAIGHT ? -PI / 4 : 0));
+            fill_rotated(hx - ca * 2, hy - sa * 2, 7, 3, m_atan2(sa, ca), rc, 256);
+            V2 head[3] = {{hx + ca * 5, hy + sa * 5}, {hx - sa * 4, hy + ca * 4}, {hx + sa * 4, hy - ca * 4}};
+            fill_poly(head, 3, rc, 256);
+        }
+        char* e = buf;
+        buf[0] = 0;
+        long m = (long)metres;
+        if(m >= 1000) {
+            e = fmt_int(buf, m / 1000);
+            *e++ = '.';
+            *e++ = (char)('0' + (m % 1000) / 100);
+            *e = 0;
+            str_cat(e, " km");
+        } else {
+            e = fmt_int(buf, (m / 10) * 10);
+            str_cat(e, " m");
+        }
+        text_shadow(&font_bold, 36, py0 + 2, buf, C_WHITE);
+        const char* what = turn == NAV_ARRIVE ? "to your destination" : turn == NAV_LEFT ? "turn left" : turn == NAV_RIGHT ? "turn right" : "straight on";
+        text_shadow(&font_small, 36 + text_width(&font_bold, buf) + 5, py0 + 3, what, C_GREY);
+        if(turn != NAV_ARRIVE && onto[0]) {
+            char line_buf[64] = "onto ";
+            str_cat(line_buf, onto);
+            text_shadow(&font_small, 36, py0 + 17, line_buf, rc);
+        } else if(turn == NAV_ARRIVE) {
+            text_shadow(&font_small, 36, py0 + 17, "Follow the line on the radar", rc);
+        }
+    }
 
     // Bottom right: the district, and the car with its speed.
     int by = SH - 10;
@@ -251,74 +345,149 @@ void render_hud(void) {
 
 // --- City map --------------------------------------------------------------------------------------------
 
-#define MAP_SCALE 2
-#define MAPI_W (MAP_W / MAP_SCALE)
-#define MAPI_H (MAP_H / MAP_SCALE)
-static uint32_t map_img[MAPI_H][MAPI_W];
-static bool map_ready;
+#define OVERVIEW 4 // tiles per pixel of the whole-city picture
+#define OV_W (MAP_W / OVERVIEW)
+#define OV_H (MAP_H / OVERVIEW)
+static uint32_t overview[OV_H][OV_W];
+static bool overview_ready;
 
-static void make_map(void) {
-    static const uint32_t C[8] = {
-        RGB(70, 66, 72), RGB(235, 225, 200), RGB(190, 186, 176), RGB(130, 126, 122),
-        RGB(80, 140, 76), RGB(60, 110, 170), RGB(200, 200, 200), RGB(160, 160, 160),
-    };
-    for(int y = 0; y < MAPI_H; y++) {
-        for(int x = 0; x < MAPI_W; x++) {
-            // Roads win over everything else in the 4x4 block so they stay joined up.
-            int count[8] = {0};
-            for(int j = 0; j < MAP_SCALE; j++) {
-                for(int i = 0; i < MAP_SCALE; i++) count[map_tile(x * MAP_SCALE + i, y * MAP_SCALE + j) & 7]++;
+// Each overview pixel is a 4x4 block: roads win so they stay joined up, then whatever covers most.
+static void make_overview(void) {
+    for(int y = 0; y < OV_H; y++) {
+        for(int x = 0; x < OV_W; x++) {
+            int count[TILE_TYPES] = {0};
+            for(int j = 0; j < OVERVIEW; j++) {
+                for(int i = 0; i < OVERVIEW; i++) count[map_tile(x * OVERVIEW + i, y * OVERVIEW + j) % TILE_TYPES]++;
             }
             int best = 0;
-            for(int t = 1; t < 8; t++) {
+            for(int t = 1; t < TILE_TYPES; t++) {
                 if(count[t] > count[best]) best = t;
             }
-            if(count[1] >= 2) best = 1;
-            else if(count[2] >= 3 && best != 5) best = 2;
-            map_img[y][x] = C[best];
+            if(count[T_ROAD] >= 3) best = T_ROAD;
+            else if(count[T_STREET] >= 4 && best != T_WATER) best = T_STREET;
+            overview[y][x] = PAPER[best];
         }
     }
-    map_ready = true;
+    overview_ready = true;
+}
+
+static const float ZOOM_TILES[5] = {8, 4, 2, 1, 0.5f}; // tiles per HUD pixel
+
+// A map point to layout coordinates on the city map.
+static void map_xy(float wx, float wy, float* lx, float* ly) {
+    float z = ZOOM_TILES[G.map_zoom];
+    *lx = (UW / 2 + (wx - G.map_x) / TILE / z) / UI_S;
+    *ly = (UH / 2 + (wy - G.map_y) / TILE / z) / UI_S;
 }
 
 static void render_map(void) {
-    if(!map_ready) make_map();
-    // One map image pixel per HUD pixel; ox, oy in image pixels.
-    int ox = (int)(G.map_x / TILE / MAP_SCALE) - UW / 2, oy = (int)(G.map_y / TILE / MAP_SCALE) - UH / 2;
+    if(!overview_ready) make_overview();
+    float z = ZOOM_TILES[G.map_zoom];
+    float cx = G.map_x / TILE, cy = G.map_y / TILE;
     for(int y = 0; y < UH; y++) {
-        int my = y + oy;
+        float ty = cy + (y - UH / 2) * z;
         for(int x = 0; x < UW; x++) {
-            int mx = x + ox;
-            fb[y][x] = (mx >= 0 && my >= 0 && mx < MAPI_W && my < MAPI_H) ? map_img[my][mx] : RGB(52, 92, 150);
+            float tx = cx + (x - UW / 2) * z;
+            uint32_t c;
+            if(tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) {
+                c = PAPER[T_WATER];
+            } else if(z >= OVERVIEW) {
+                c = overview[(int)ty / OVERVIEW][(int)tx / OVERVIEW];
+            } else if(z >= 2) {
+                // 2x2 tiles per pixel: roads first.
+                int ix = (int)tx, iy = (int)ty, best = map_tile(ix, iy);
+                for(int k = 1; k < 4; k++) {
+                    int t = map_tile(ix + (k & 1), iy + (k >> 1));
+                    if(t == T_ROAD || (t == T_STREET && best != T_ROAD)) best = t;
+                }
+                c = PAPER[best % TILE_TYPES];
+            } else {
+                c = PAPER[map_tile((int)tx, (int)ty) % TILE_TYPES];
+                // Building edges at street level, so blocks show their courtyards.
+                if(z <= 1 && map_tile((int)tx, (int)ty) == T_BUILDING && map_tile((int)tx, (int)(ty - z)) != T_BUILDING) c = shade(c, 170);
+            }
+            fb[y][x] = c;
         }
     }
-    // From here on, positions are in layout pixels.
-    ox /= UI_S;
-    oy /= UI_S;
-    const int ls = MAP_SCALE * UI_S; // map tiles per layout pixel
-    for(int i = 0; i < GTF_DISTRICT_COUNT; i++) {
-        int x = gtf_districts[i].tx / ls - ox, y = gtf_districts[i].ty / ls - oy;
-        if(x < -60 || y < -10 || x > SW + 60 || y > SH + 10) continue;
-        text_center(&font_small, x, y - 6, gtf_districts[i].name, RGB(40, 40, 50));
+    // The route.
+    int from;
+    const int16_t *px, *py;
+    int n = nav_path(&from, &px, &py);
+    uint32_t rc = route_colour();
+    int step = G.map_zoom <= 1 ? 4 : G.map_zoom == 2 ? 2 : 1;
+    for(int i = from; i + step < n; i += step) {
+        float ax, ay, bx, by;
+        map_xy(nav_cell_x(px[i]), nav_cell_x(py[i]), &ax, &ay);
+        map_xy(nav_cell_x(px[i + step]), nav_cell_x(py[i + step]), &bx, &by);
+        if((ax < -10 && bx < -10) || (ax > SW + 10 && bx > SW + 10) || (ay < -10 && by < -10) || (ay > SH + 10 && by > SH + 10)) continue;
+        float dx = bx - ax, dy = by - ay;
+        fill_rotated((ax + bx) / 2, (ay + by) / 2, m_sqrt(dx * dx + dy * dy) + 1.5f, 2.6f, m_atan2(dy, dx), rc, 240);
+    }
+    int k;
+    float wx, wy, lx, ly;
+    if(nav_active(&k, &wx, &wy)) {
+        map_xy(wx, wy, &lx, &ly);
+        fill_rect((int)lx - 1, (int)ly - 14, 2, 14, C_DARK);
+        V2 flag[3] = {{lx + 1, ly - 14}, {lx + 11, ly - 10}, {lx + 1, ly - 6}};
+        fill_poly(flag, 3, rc, 256);
+    }
+    // Names: districts when zoomed out, landmarks closer in.
+    if(G.map_zoom >= 1 && G.map_zoom <= 2) {
+        for(int i = 0; i < GTF_DISTRICT_COUNT; i++) {
+            map_xy(PTX(gtf_districts[i]) * TILE, PTY(gtf_districts[i]) * TILE, &lx, &ly);
+            if(lx < -60 || ly < -10 || lx > SW + 60 || ly > SH + 10) continue;
+            text_center(&font_small, (int)lx, (int)ly - 6, gtf_districts[i].name, RGB(70, 60, 80));
+        }
     }
     for(int i = 0; i < GTF_LANDMARK_COUNT; i++) {
-        int x = gtf_landmarks[i].tx / ls - ox, y = gtf_landmarks[i].ty / ls - oy;
-        fill_rect(x - 1, y - 1, 3, 3, C_PINK);
+        map_xy(PTX(gtf_landmarks[i]) * TILE, PTY(gtf_landmarks[i]) * TILE, &lx, &ly);
+        if(lx < -60 || ly < -10 || lx > SW + 60 || ly > SH + 10) continue;
+        fill_circle(lx, ly, 2.5f, C_PINK, 256);
+        if(G.map_zoom >= 4 || i == G.map_pick) text_shadow(&font_small, (int)lx + 5, (int)ly - 6, gtf_landmarks[i].name, C_PINK);
     }
-    float scale = 1.0f / (TILE * ls);
+    // You, and the mission objective.
     if(G.mode == MODE_STORY && G.has_target) {
-        int x = (int)(G.tx * scale) - ox, y = (int)(G.ty * scale) - oy;
-        fill_circle(x, y, 5, C_DARK, 256);
-        fill_circle(x, y, 4, C_GOLD, 256);
+        map_xy(G.tx, G.ty, &lx, &ly);
+        fill_circle(lx, ly, 5, C_DARK, 256);
+        fill_circle(lx, ly, 4, C_GOLD, 256);
     }
-    if((int)(G.time * 3) & 1) {
-        int x = (int)(G.p.x * scale) - ox, y = (int)(G.p.y * scale) - oy;
-        fill_circle(x, y, 5, C_DARK, 256);
-        fill_circle(x, y, 4, C_WHITE, 256);
-    }
+    map_xy(G.p.x, G.p.y, &lx, &ly);
+    float pa = G.p.car >= 0 ? G.cars[G.p.car].a : G.p.a;
+    V2 me[3] = {{lx + m_cos(pa) * 7, ly + m_sin(pa) * 7}, {lx + m_cos(pa + 2.5f) * 5, ly + m_sin(pa + 2.5f) * 5}, {lx + m_cos(pa - 2.5f) * 5, ly + m_sin(pa - 2.5f) * 5}};
+    fill_poly(me, 3, C_DARK, 256);
+    // The cursor, with the street and district under it.
+    float ccx = SW / 2.0f, ccy = SH / 2.0f;
+    fill_rect((int)ccx - 9, (int)ccy, 6, 1, C_DARK);
+    fill_rect((int)ccx + 4, (int)ccy, 6, 1, C_DARK);
+    fill_rect((int)ccx, (int)ccy - 9, 1, 6, C_DARK);
+    fill_rect((int)ccx, (int)ccy + 4, 1, 6, C_DARK);
     panel(0, 0, SW, 18);
     text_shadow(&font_bold, 8, 2, "BERLIN", C_PINK);
-    text_shadow(&font_small, 70, 3, "Arrows: scroll    Pink: landmarks    Gold: objective    Esc / M: back", C_WHITE);
+    text_shadow(&font_small, 64, 3, "Arrows: move   Space/Shift: zoom   Enter: set/clear GPS   Q: landmarks   R: mission GPS   M: back", C_WHITE);
+    char buf[96] = "";
+    const char* street = "";
+    int ctx = (int)(G.map_x / TILE), cty = (int)(G.map_y / TILE);
+    for(int r = 0; r <= 2 && !street[0]; r++) {
+        for(int k2 = 0; k2 < 9 && !street[0]; k2++) street = street_name(ctx + (k2 % 3 - 1) * r, cty + (k2 / 3 - 1) * r);
+    }
+    char* e = str_cat(buf, street[0] ? street : "");
+    if(street[0]) e = str_cat(e, ", ");
+    str_cat(e, district_at(G.map_x, G.map_y));
+    panel(0, SH - 18, SW, 18);
+    text_shadow(&font_bold, 8, SH - 16, buf, C_WHITE);
+    float metres, total;
+    const char* onto;
+    if(nav_next(&metres, &onto, &total) != NAV_NONE) {
+        char d[32];
+        long m = (long)total;
+        e = fmt_int(d, m / 1000);
+        *e++ = '.';
+        *e++ = (char)('0' + (m % 1000) / 100);
+        *e = 0;
+        str_cat(e, " km to go");
+        text_shadow(&font_bold, SW - 8 - text_width(&font_bold, d), SH - 16, d, rc);
+    }
+    if(G.msg_time > 0) text_center(&font_bold, SW / 2, SH - 40, G.msg, C_DARK);
 }
 
 // --- Menus and screens --------------------------------------------------------------------------------------

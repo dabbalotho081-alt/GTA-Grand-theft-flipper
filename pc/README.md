@@ -1,8 +1,13 @@
 # GTF for PC: Grand Theft Flipper, Berlin
 
-A 3D open-world crime game set in a real-scale Berlin, for **Windows** and the **web browser**.
-It uses the same city map (1664 × 1376 tiles, built from OpenStreetMap), the same 46 story
-missions and briefings, and the same seven radio stations as the Flipper Zero version.
+A 3D open-world crime game set in Berlin, for **Windows** and the **web browser**, with the same
+46 story missions and briefings and the same seven radio stations as the Flipper Zero version.
+
+The city is built from OpenStreetMap: all of Berlin and BER airport, 47 × 39 km, on a grid of
+about 14 m. That's over a million real buildings with their real footprints and heights (inner
+courtyards included), every street with its real name, the Spree, the canals and the lakes,
+parks and forests, railways, beaches and the airports. The roads follow their real courses and
+widths, so you can drive from your own street to anywhere else in the city.
 
 You play from behind your character or car with a chase camera. The city is built in 3D from the
 map as you move: streets with markings, pavements and kerbs, parks, trees, street lamps, the Spree
@@ -33,12 +38,21 @@ a starry night, with real-time sun shadows, fog and a filmic colour grade.
 | E / F / Enter | Get in a vehicle | Get out |
 | Q / Tab | Next weapon | |
 | R | | Next radio station |
-| M | City map | City map |
+| M | City map and GPS | City map and GPS |
 | Esc / P | Pause | Pause |
 
 An Xbox-style controller works too: left stick or D-pad to move, triggers to drive, A shoot,
 X get in/out, B handbrake, Y weapon, RB radio, Start pause, Back map. Esc also lets go of the
 mouse.
+
+## GPS
+
+Open the city map (M). Arrows move the cursor, Space and Shift zoom from the whole city down to
+single streets, and Q jumps between landmarks. Enter sets a waypoint (Enter on it again clears
+it). The route appears in purple on the radar and the map, with arrows on the road ahead, and a
+panel above the radar gives the next turn and the street name: "300 m, turn right onto
+Karl-Marx-Allee". Missions are routed in yellow by themselves; R on the map (or the pause menu)
+turns that off. Drive off the route and it finds a new one.
 
 ## What's in the city
 
@@ -70,8 +84,15 @@ with OpenGL 3.3 and `web/shell.html` with WebGL2; both use the same shaders (`sr
 ZIG="python3 -m ziglang" ./build.sh         # with Zig from pip
 ```
 
-That makes `build/GTF.exe` and `build/gtf.html`. The data files in `../files` are embedded
-into both by `tools/embed.py`.
+That makes `build/GTF.exe` and `build/gtf.html`. `tools/embed.py` puts the map in `data/` and the
+missions, briefings and songs in `../files` into both.
+
+The map in `data/` comes from OpenStreetMap through `tools/gen_city.py` (it needs pyosmium, numpy
+and Pillow, and takes a few minutes):
+
+```sh
+python3 tools/gen_city.py Berlin.osm.pbf preview.png   # from https://download.bbbike.org/osm/bbbike/Berlin/
+```
 
 Tests run natively with gcc on Linux:
 
@@ -92,6 +113,8 @@ gcc -O2 -Isrc test/gl_shots.c platform/gl.c $SRC -o test/gl_shots -lEGL -lm && .
 | `src/audio.c` | Radio synth and sound effects |
 | `src/game.c` | Game states, menus, saving |
 | `src/city.c` | Building the 3D city from the map, chunk by chunk |
+| `src/nav.c` | The GPS: routes, progress and directions |
+| `tools/gen_city.py` | The map from OpenStreetMap: tiles, building heights, street names |
 | `src/models.c` | Cars, bikes, boats, the tank, the helicopter, people, landmarks |
 | `src/render3d.c` | Camera, time of day, shadows, effects, the frame |
 | `src/shaders.c` | The GLSL shaders |

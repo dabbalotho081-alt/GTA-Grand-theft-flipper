@@ -7,3 +7,4 @@ test/view
 test/missions
 test/survive
 test/gl_shots
+test/nav_test

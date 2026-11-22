@@ -11,6 +11,8 @@
 
 #define H_FOOT 0.6f
 #define H_PARK 0.45f
+#define H_LOT 0.25f
+#define H_RAIL 0.35f
 #define H_WATER -2.2f
 #define H_BED -3.5f
 
@@ -33,7 +35,13 @@ static float tile_ground(uint8_t t) {
     case T_BUILDING:
         return H_FOOT;
     case T_PARK:
+    case T_FOREST:
         return H_PARK;
+    case T_LOT:
+    case T_SAND:
+        return H_LOT;
+    case T_RAIL:
+        return H_RAIL;
     case T_WATER:
         return H_WATER;
     default:
@@ -46,8 +54,10 @@ float ground_height(float x, float y) {
 }
 
 float roof_height(int tx, int ty) {
-    int s = building_height(tx, ty);
-    return s ? 8.0f + s * 10.0f : 0;
+    float m = building_metres(tx, ty);
+    if(m <= 0) return 0;
+    float h = m * HEIGHT_UNITS_PER_M;
+    return h < 6 ? 6 : h;
 }
 
 static bool lane(uint8_t t) {
@@ -85,6 +95,14 @@ static Col ground_col(uint8_t t, int tx, int ty) {
         return col(0.48f, 0.48f, 0.47f);
     case T_WATER:
         return col(0.2f, 0.35f, 0.4f);
+    case T_LOT:
+        return (h & 3) ? col(0.46f, 0.44f, 0.41f) : col(0.42f, 0.42f, 0.40f);
+    case T_RAIL:
+        return col(0.44f, 0.40f, 0.36f);
+    case T_FOREST:
+        return col(0.27f, 0.38f, 0.19f);
+    case T_SAND:
+        return col(0.88f, 0.80f, 0.60f);
     default:
         return col(0.5f, 0.5f, 0.5f);
     }
@@ -95,7 +113,13 @@ static int ground_mat(uint8_t t) {
     case T_FOOT:
         return MAT_PAVING;
     case T_PARK:
+    case T_FOREST:
         return MAT_GRASS;
+    case T_LOT:
+        return MAT_PAVING;
+    case T_RAIL:
+    case T_SAND:
+        return MAT_PLAIN;
     case T_WATER:
         return MAT_WATER;
     default:
@@ -116,6 +140,39 @@ static void tree(float x, float z, float base, uint32_t h) {
     Col c = LEAVES[(h >> 8) % ((h >> 4) % 9 == 0 ? 4 : 3)];
     mb_sphere(v3(x, base + 10 * s, z), 5.5f * s, 3, 6, c, MAT_LEAVES);
     mb_sphere(v3(x + 2 * s, base + 13 * s, z - 1.5f * s), 3.8f * s, 3, 5, c, MAT_LEAVES);
+}
+
+// Forests are dense, so their trees are cheap: a trunk and one or two cones.
+static void forest_tree(float x, float z, uint32_t h) {
+    float s = 0.8f + (h % 64) / 100.0f;
+    mb_box(v3(x - 0.5f, H_PARK, z - 0.5f), v3(x + 0.5f, H_PARK + 5 * s, z + 0.5f), col(0.3f, 0.22f, 0.16f), MAT_PLAIN);
+    if(h & 16) {
+        mb_cylinder(v3(x, H_PARK + 3 * s, z), 4.5f * s, 0, 14 * s, 5, col(0.16f, 0.32f, 0.18f), MAT_LEAVES, false);
+    } else {
+        mb_sphere(v3(x, H_PARK + 9 * s, z), 5 * s, 2, 5, col(0.24f, 0.40f, 0.17f), MAT_LEAVES);
+    }
+}
+
+// Two rails along the track, with a sleeper now and then.
+static void rails(int tx, int ty) {
+    bool ew = tl(tx - 1, ty) == T_RAIL || tl(tx + 1, ty) == T_RAIL;
+    bool ns = tl(tx, ty - 1) == T_RAIL || tl(tx, ty + 1) == T_RAIL;
+    float x0 = tx * TILE, z0 = ty * TILE, y = H_RAIL;
+    Col steel = col(0.55f, 0.52f, 0.5f), wood = col(0.32f, 0.25f, 0.2f);
+    if(ew || !ns) {
+        for(int k = 0; k < 2; k++) {
+            float z = z0 + 6 + k * 4;
+            mb_box(v3(x0, y, z - 0.25f), v3(x0 + TILE, y + 0.45f, z + 0.25f), steel, MAT_PLAIN);
+        }
+        for(int i = 0; i < 4; i++) mb_box(v3(x0 + 1 + i * 4, y, z0 + 4.5f), v3(x0 + 2.2f + i * 4, y + 0.2f, z0 + 11.5f), wood, MAT_PLAIN);
+    }
+    if(ns) {
+        for(int k = 0; k < 2; k++) {
+            float x = x0 + 6 + k * 4;
+            mb_box(v3(x - 0.25f, y, z0), v3(x + 0.25f, y + 0.45f, z0 + TILE), steel, MAT_PLAIN);
+        }
+        for(int i = 0; i < 4; i++) mb_box(v3(x0 + 4.5f, y, z0 + 1 + i * 4), v3(x0 + 11.5f, y + 0.2f, z0 + 2.2f + i * 4), wood, MAT_PLAIN);
+    }
 }
 
 static void lamp(float x, float z, float dx, float dz) {
@@ -152,7 +209,7 @@ static void edge_walls(int tx, int ty) {
         Col c;
         int mat;
         if(t == T_BUILDING) {
-            uint32_t hh = hash_xy(tx / 3, ty / 3);
+            uint32_t hh = hash_xy(tx / 2, ty / 2);
             c = FACADES[hh % N_FACADES];
             mat = (hh % 17 == 0) ? MAT_CONCRETE : MAT_FACADE;
             lo = nt == T_WATER ? H_BED : nh;
@@ -226,7 +283,7 @@ static void build_chunk(int cx, int cy) {
             float x = tx * TILE + TILE / 2.0f, z = ty * TILE + TILE / 2.0f;
             if(t == T_BUILDING) {
                 float rh = roof_height(tx, ty);
-                uint32_t bh = hash_xy(tx / 3, ty / 3);
+                uint32_t bh = hash_xy(tx / 2, ty / 2);
                 Col roof = ROOFS[(bh >> 5) % N_ROOFS];
                 mb_quad(v3(tx * TILE, rh, ty * TILE), v3(tx * TILE, rh, ty * TILE + TILE), v3(tx * TILE + TILE, rh, ty * TILE + TILE),
                         v3(tx * TILE + TILE, rh, ty * TILE), v3(0, 1, 0), roof, MAT_ROOF);
@@ -247,8 +304,19 @@ static void build_chunk(int cx, int cy) {
                     float hx = NX[d] ? 0.4f : TILE / 2.0f, hz = NZ[d] ? 0.4f : TILE / 2.0f;
                     mb_box(v3(ex - hx, rh, ez - hz), v3(ex + hx, rh + 1.2f, ez + hz), shade_col(roof), MAT_PLAIN);
                 }
-            } else if(t == T_ROAD) {
-                markings(tx, ty);
+            } else if(t == T_ROAD || t == T_STREET) {
+                if(t == T_ROAD) markings(tx, ty);
+                // Where a street runs right up to a building, a strip of pavement along the wall.
+                for(int d = 0; d < 4; d++) {
+                    if(tl(tx + NX[d], ty + NZ[d]) != T_BUILDING) continue;
+                    float ex = x + NX[d] * (TILE / 2.0f - 2), ez = z + NZ[d] * (TILE / 2.0f - 2);
+                    float hx = NX[d] ? 2 : TILE / 2.0f, hz = NZ[d] ? 2 : TILE / 2.0f;
+                    mb_box(v3(ex - hx, 0, ez - hz), v3(ex + hx, H_FOOT, ez + hz), col(0.58f, 0.57f, 0.54f), MAT_PAVING);
+                }
+            } else if(t == T_RAIL) {
+                rails(tx, ty);
+            } else if(t == T_FOREST && ((tx + ty) & 1) == 0) {
+                forest_tree(tx * TILE + 4 + (h >> 4) % 8, ty * TILE + 4 + (h >> 9) % 8, h);
             } else if(t == T_PARK && h % 4 == 0) {
                 tree(tx * TILE + 3 + (h >> 4) % 10, ty * TILE + 3 + (h >> 9) % 10, H_PARK, h);
             } else if(t == T_FOOT) {

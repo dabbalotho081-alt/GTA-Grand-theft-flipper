@@ -45,8 +45,8 @@ static void road_near(const char* place, float* x, float* y, float* a) {
                 if(map_tile(tx, ty) != T_ROAD) continue;
                 int run_e = 0; while(run_e < 30 && map_tile(tx + run_e, ty) == T_ROAD) run_e++;
                 int run_s = 0; while(run_s < 30 && map_tile(tx, ty + run_s) == T_ROAD) run_s++;
-                if(run_e >= 25) { *x = tx * TILE + 8; *y = ty * TILE + 8; *a = 0; best = 1; }
-                else if(run_s >= 25) { *x = tx * TILE + 8; *y = ty * TILE + 8; *a = PI / 2; best = 1; }
+                if(run_e >= 12) { *x = tx * TILE + 8; *y = ty * TILE + 8; *a = 0; best = 1; }
+                else if(run_s >= 12) { *x = tx * TILE + 8; *y = ty * TILE + 8; *a = PI / 2; best = 1; }
             }
 }
 
@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
     drive_shot("Potsdamer Platz", 23.0f, "g07_night2", KEY_UP | KEY_RIGHT, 1.5f);
     // Landmarks on foot.
     const char* places[] = {"Brandenburger Tor", "Fernsehturm", "Siegessaeule"};
-    float dists[] = {110, 500, 150};
+    float dists[] = {130, 260, 150};
     for(int k = 0; k < 3; k++) {
         float x, y; place_xy(places[k], &x, &y);
         if(G.p.car >= 0) { G.cars[G.p.car].active = false; G.p.car = -1; }
@@ -95,6 +95,18 @@ int main(int argc, char** argv) {
         run(1.5f, 0);
         char name[64]; snprintf(name, sizeof name, "g%02d_%s", 8 + k, places[k]); for(char* c = name; *c; c++) if(*c == ' ') *c = '_';
         shot(name);
+    }
+    // GPS: a waypoint from Alexanderplatz to the Brandenburger Tor, the map, then driving it.
+    {
+        float bx, by;
+        place_xy("Brandenburger Tor", &bx, &by);
+        drive_shot("Alexanderplatz", 15.5f, "g11_gps_drive_start", 0, 0.3f);
+        nav_set(bx, by, NAV_WAYPOINT);
+        run(1.5f, 0);
+        shot("g12_gps_route");
+        tap(KEY_MAP); run(0.3f, 0); shot("g13_map_gps");
+        tap(KEY_FIRE); tap(KEY_FIRE); run(0.3f, 0); shot("g14_map_street_level");
+        tap(KEY_MAP);
     }
     printf("done, gl_failed=%d\n", gl_failed);
     return 0;

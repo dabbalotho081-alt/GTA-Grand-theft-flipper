@@ -261,10 +261,31 @@ static void build_fx(V3 right, V3 up) {
         uint8_t t = gtf_shops[i].type;
         if(t != 1 && t != 2) continue;
         float x, y;
-        if(!near(gtf_shops[i].tx * TILE, gtf_shops[i].ty * TILE, 400)) continue;
+        if(!near(PTX(gtf_shops[i]) * TILE, PTY(gtf_shops[i]) * TILE, 400)) continue;
         shop_xy(i, &x, &y);
         Col c = G.shop_cool[i] > 0 ? cola(0.5f, 0.5f, 0.5f, 0.35f) : t == 1 ? cola(0.3f, 1, 0.45f, 0.5f) : cola(1, 0.35f, 0.8f, 0.5f);
         mb_flat(x, ground_at(x, y) + 0.12f, y, 9, G.time, 9, c, MAT_LIGHT);
+    }
+    // GPS arrows on the road ahead.
+    int from;
+    const int16_t *px, *py;
+    int n = nav_path(&from, &px, &py);
+    if(n && G.state == S_PLAY) {
+        int k;
+        nav_active(&k, NULL, NULL);
+        Col c = k == NAV_WAYPOINT ? cola(0.8f, 0.4f, 1, 0.55f) : cola(1, 0.8f, 0.2f, 0.55f);
+        for(int i = from + 2; i + 1 < n && i < from + 44; i += 2) {
+            float x = nav_cell_x(px[i]), z = nav_cell_x(py[i]);
+            float a = m_atan2(nav_cell_x(py[i + 1]) - z, nav_cell_x(px[i + 1]) - x);
+            float ca = m_cos(a), sa = m_sin(a), y = ground_at(x, z) + 0.2f;
+            // A chevron: two arms meeting at the front.
+            for(int side = -1; side <= 1; side += 2) {
+                float bx = x - ca * 2.5f - sa * 3.5f * side, bz = z - sa * 2.5f + ca * 3.5f * side;
+                float mx = (x + ca * 2.5f + bx) / 2, mz = (z + sa * 2.5f + bz) / 2;
+                float arm = m_atan2((z + sa * 2.5f) - bz, (x + ca * 2.5f) - bx);
+                mb_flat(mx, y, mz, 1.4f, arm, 6.2f, c, MAT_LIGHT);
+            }
+        }
     }
     fx_mesh = mb_upload(fx_mesh);
 }

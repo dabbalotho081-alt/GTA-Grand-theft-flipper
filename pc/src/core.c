@@ -143,37 +143,87 @@ char* fmt_money(char* buf, long v) {
 }
 
 // --- The Berlin map -------------------------------------------------------------------------------------
-// files/berlin.gtfmap: "GTFM", version, width, height, chunk size, then an offset per chunk and
-// one past the end, then each chunk as (run length, tile) byte pairs.
+// pc/data/city.tiles, city.heights and city.names (see pc/tools/gen_city.py): a header, an offset
+// per 32x32 chunk and one past the end, then each chunk as runs of (count, value).
 
-extern const uint8_t asset_map[];
-extern const uint32_t asset_map_size;
+extern const uint8_t asset_tiles[], asset_heights[], asset_names[], asset_streets[];
+extern const uint32_t asset_tiles_size, asset_heights_size, asset_names_size, asset_streets_size;
 
 static uint8_t tiles[MAP_H][MAP_W];
+static uint8_t heights[MAP_H][MAP_W]; // metres / 2
 
 static uint32_t u32_at(const uint8_t* p) {
     return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-bool map_load(void) {
-    const uint8_t* m = asset_map;
-    if(asset_map_size < 12 || m[0] != 'G' || m[1] != 'T' || m[2] != 'F' || m[3] != 'M') return false;
-    int w = m[6] | (m[7] << 8), h = m[8] | (m[9] << 8), chunk = m[10] | (m[11] << 8);
-    if(w != MAP_W || h != MAP_H || chunk != GTF_MAP_CHUNK) return false;
-    int cw = MAP_W / chunk, ch = MAP_H / chunk;
+static bool header_ok(const uint8_t* m, uint32_t size, char kind) {
+    if(size < 10 || m[0] != 'G' || m[1] != 'T' || m[2] != 'F' || m[3] != kind) return false;
+    int w = m[4] | (m[5] << 8), h = m[6] | (m[7] << 8), chunk = m[8] | (m[9] << 8);
+    return w == MAP_W && h == MAP_H && chunk == MAP_CHUNK;
+}
+
+static void unpack(const uint8_t* m, uint8_t (*out)[MAP_W]) {
+    const int cw = MAP_W / MAP_CHUNK, ch = MAP_H / MAP_CHUNK, n = MAP_CHUNK * MAP_CHUNK;
     for(int cy = 0; cy < ch; cy++) {
         for(int cx = 0; cx < cw; cx++) {
             int k = cy * cw + cx;
-            uint32_t start = u32_at(m + 12 + 4 * k), end = u32_at(m + 12 + 4 * (k + 1));
+            uint32_t start = u32_at(m + 10 + 4 * k), end = u32_at(m + 10 + 4 * (k + 1));
             int t = 0;
-            for(uint32_t i = start; i + 1 < end && t < chunk * chunk; i += 2) {
-                uint8_t run = m[i], value = m[i + 1] & 0x0F;
-                for(int r = 0; r < run && t < chunk * chunk; r++, t++) {
-                    tiles[cy * chunk + t / chunk][cx * chunk + t % chunk] = value;
-                }
+            for(uint32_t i = start; i + 1 < end && t < n; i += 2) {
+                for(int r = 0; r < m[i] && t < n; r++, t++) out[cy * MAP_CHUNK + t / MAP_CHUNK][cx * MAP_CHUNK + t % MAP_CHUNK] = m[i + 1];
             }
         }
     }
+}
+
+// Street names: kept packed, one chunk unpacked at a time when asked.
+#define MAX_STREETS 16000
+static char street_text[262144];
+static const char* streets[MAX_STREETS];
+static int street_count;
+
+static void load_streets(void) {
+    uint32_t n = asset_streets_size < sizeof(street_text) - 1 ? asset_streets_size : sizeof(street_text) - 1;
+    mem_copy(street_text, asset_streets, n);
+    street_text[n] = 0;
+    streets[0] = "";
+    street_count = 1;
+    char* p = street_text;
+    while(*p && street_count < MAX_STREETS) {
+        streets[street_count++] = p;
+        while(*p && *p != '\n') p++;
+        if(*p) *p++ = 0;
+    }
+}
+
+const char* street_name(int tx, int ty) {
+    static int cached = -1;
+    static uint16_t chunk[MAP_CHUNK * MAP_CHUNK];
+    if(tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return "";
+    const int cw = MAP_W / MAP_CHUNK;
+    int k = (ty / MAP_CHUNK) * cw + tx / MAP_CHUNK;
+    if(k != cached) {
+        const uint8_t* m = asset_names;
+        uint32_t start = u32_at(m + 10 + 4 * k), end = u32_at(m + 10 + 4 * (k + 1));
+        int t = 0;
+        for(uint32_t i = start; i + 2 < end && t < MAP_CHUNK * MAP_CHUNK; i += 3) {
+            uint16_t v = (uint16_t)(m[i + 1] | (m[i + 2] << 8));
+            for(int r = 0; r < m[i] && t < MAP_CHUNK * MAP_CHUNK; r++) chunk[t++] = v;
+        }
+        cached = k;
+    }
+    int id = chunk[(ty % MAP_CHUNK) * MAP_CHUNK + tx % MAP_CHUNK];
+    return id < street_count ? streets[id] : "";
+}
+
+bool map_load(void) {
+    if(!header_ok(asset_tiles, asset_tiles_size, 'T') || !header_ok(asset_heights, asset_heights_size, 'H') ||
+       !header_ok(asset_names, asset_names_size, 'N')) {
+        return false;
+    }
+    unpack(asset_tiles, tiles);
+    unpack(asset_heights, heights);
+    load_streets();
     return true;
 }
 
@@ -188,36 +238,30 @@ uint32_t hash_xy(int x, int y) {
     return h ^ (h >> 16);
 }
 
-// Storeys: blocks of a few tiles share a height; the centre of Berlin is taller.
-int building_height(int tx, int ty) {
-    if(map_tile(tx, ty) != T_BUILDING) return 0;
-    int dx = tx - 830, dy = ty - 560; // about Alexanderplatz
-    int d = (int)m_sqrt((float)(dx * dx + dy * dy));
-    int base = d < 60 ? 3 : d < 160 ? 2 : 1;
-    uint32_t h = hash_xy(tx / 3, ty / 3);
-    int storeys = base + (int)(h % 3) + (h % 23 == 0 ? 2 : 0) - ((d > 300 && (h & 8)) ? 1 : 0);
-    return storeys < 1 ? 1 : storeys;
+float building_metres(int tx, int ty) {
+    if(tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H || tiles[ty][tx] != T_BUILDING) return 0;
+    return heights[ty][tx] * 2.0f;
 }
 
 bool place_xy(const char* name, float* x, float* y) {
     for(int i = 0; i < GTF_LANDMARK_COUNT; i++) {
         if(str_eq(gtf_landmarks[i].name, name)) {
-            *x = gtf_landmarks[i].tx * TILE + TILE / 2.0f;
-            *y = gtf_landmarks[i].ty * TILE + TILE / 2.0f;
+            *x = PTX(gtf_landmarks[i]) * TILE + TILE / 2.0f;
+            *y = PTY(gtf_landmarks[i]) * TILE + TILE / 2.0f;
             return true;
         }
     }
     for(int i = 0; i < GTF_DISTRICT_COUNT; i++) {
         if(str_eq(gtf_districts[i].name, name)) {
-            *x = gtf_districts[i].tx * TILE + TILE / 2.0f;
-            *y = gtf_districts[i].ty * TILE + TILE / 2.0f;
+            *x = PTX(gtf_districts[i]) * TILE + TILE / 2.0f;
+            *y = PTY(gtf_districts[i]) * TILE + TILE / 2.0f;
             return true;
         }
     }
     for(int i = 0; i < GTF_PIER_COUNT; i++) {
         if(str_eq(gtf_piers[i].name, name)) {
-            *x = gtf_piers[i].tx * TILE + TILE / 2.0f;
-            *y = gtf_piers[i].ty * TILE + TILE / 2.0f;
+            *x = PTX(gtf_piers[i]) * TILE + TILE / 2.0f;
+            *y = PTY(gtf_piers[i]) * TILE + TILE / 2.0f;
             return true;
         }
     }
@@ -229,7 +273,7 @@ const char* district_at(float x, float y) {
     const char* best = NULL;
     int best_d = 1 << 30;
     for(int i = 0; i < GTF_DISTRICT_COUNT; i++) {
-        int dx = gtf_districts[i].tx - tx, dy = gtf_districts[i].ty - ty;
+        int dx = PTX(gtf_districts[i]) - tx, dy = PTY(gtf_districts[i]) - ty;
         int d = dx * dx + dy * dy;
         if(d < best_d) {
             best_d = d;
@@ -240,7 +284,7 @@ const char* district_at(float x, float y) {
 }
 
 // The centre of the nearest tile of one of the wanted types, searching outwards in rings.
-bool nearest_tile(float x, float y, int radius, uint8_t want_mask, float* ox, float* oy) {
+bool nearest_tile(float x, float y, int radius, uint16_t want_mask, float* ox, float* oy) {
     int cx = (int)x / TILE, cy = (int)y / TILE;
     for(int r = 0; r <= radius; r++) {
         for(int dy = -r; dy <= r; dy++) {

@@ -42,7 +42,7 @@ static float dist2(float ax, float ay, float bx, float by) {
 
 static bool car_solid_tile(uint8_t t, bool boat) {
     if(boat) return t != T_WATER;
-    return t == T_BUILDING || t == T_WATER;
+    return t == T_BUILDING || t == T_WATER || t == T_FOREST;
 }
 
 bool car_is_boat(const Car* c) {
@@ -219,7 +219,8 @@ int ped_spawn(uint8_t kind, float x, float y) {
 static void spawn_crowd(void) {
     float x, y;
     ring_point(&x, &y);
-    if(map_at(x, y) != T_FOOT && map_at(x, y) != T_PARK) return;
+    uint8_t t = map_at(x, y);
+    if(t != T_FOOT && t != T_PARK && t != T_LOT) return;
     ped_spawn(PED_CIVIL, x, y);
 }
 
@@ -709,7 +710,7 @@ static void update_cars(float dt) {
 static bool ped_walkable(float x, float y, bool fleeing) {
     uint8_t t = map_at(x, y);
     if(fleeing) return tile_walkable(t);
-    return t == T_FOOT || t == T_PARK;
+    return t == T_FOOT || t == T_PARK || t == T_LOT || t == T_SAND;
 }
 
 static void update_peds(float dt) {
@@ -1008,18 +1009,18 @@ static void place_pickups(void) {
     mem_set(G.pickups, 0, sizeof(G.pickups));
     static const uint8_t ROTATION[] = {W_PISTOL, W_SMG, W_SHOTGUN, W_PISTOL, W_ROCKET, W_SMG};
     for(int i = 0; i < GTF_WEAPON_COUNT && i < 6; i++) {
-        add_pickup(PU_WEAPON, ROTATION[i % 6], gtf_weapon_spots[i].tx * TILE + 8.0f, gtf_weapon_spots[i].ty * TILE + 8.0f);
+        add_pickup(PU_WEAPON, ROTATION[i % 6], PTX(gtf_weapon_spots[i]) * TILE + 8.0f, PTY(gtf_weapon_spots[i]) * TILE + 8.0f);
     }
     int hospitals = 0, police = 0, guns = 0;
     for(int i = 0; i < GTF_SHOP_COUNT; i++) {
         if(gtf_shops[i].type == 3 && hospitals < 5) {
-            add_pickup(PU_HEALTH, 0, gtf_shops[i].tx * TILE + 8.0f, gtf_shops[i].ty * TILE + 8.0f);
+            add_pickup(PU_HEALTH, 0, PTX(gtf_shops[i]) * TILE + 8.0f, PTY(gtf_shops[i]) * TILE + 8.0f);
             hospitals++;
         } else if(gtf_shops[i].type == 4 && police < 6) {
-            add_pickup(PU_ARMOR, 0, gtf_shops[i].tx * TILE + 8.0f, gtf_shops[i].ty * TILE + 8.0f);
+            add_pickup(PU_ARMOR, 0, PTX(gtf_shops[i]) * TILE + 8.0f, PTY(gtf_shops[i]) * TILE + 8.0f);
             police++;
         } else if(gtf_shops[i].type == 0 && guns < 6) {
-            add_pickup(PU_WEAPON, guns % 2 ? W_SHOTGUN : W_PISTOL, gtf_shops[i].tx * TILE + 8.0f, gtf_shops[i].ty * TILE + 8.0f);
+            add_pickup(PU_WEAPON, guns % 2 ? W_SHOTGUN : W_PISTOL, PTX(gtf_shops[i]) * TILE + 8.0f, PTY(gtf_shops[i]) * TILE + 8.0f);
             guns++;
         }
     }
@@ -1126,7 +1127,7 @@ static void update_wanted(float dt) {
 #define ROB_TIME 3.0f
 
 void shop_xy(int i, float* x, float* y) {
-    float sx = gtf_shops[i].tx * TILE + TILE / 2.0f, sy = gtf_shops[i].ty * TILE + TILE / 2.0f;
+    float sx = PTX(gtf_shops[i]) * TILE + TILE / 2.0f, sy = PTY(gtf_shops[i]) * TILE + TILE / 2.0f;
     if(!nearest_tile(sx, sy, 6, TM(T_FOOT), x, y)) {
         *x = sx;
         *y = sy;
@@ -1138,7 +1139,7 @@ int nearest_shop(uint8_t type, float x, float y, float* sx, float* sy) {
     float best_d = 1e18f;
     for(int i = 0; i < GTF_SHOP_COUNT; i++) {
         if(gtf_shops[i].type != type) continue;
-        float d = dist2(gtf_shops[i].tx * TILE, gtf_shops[i].ty * TILE, x, y);
+        float d = dist2(PTX(gtf_shops[i]) * TILE, PTY(gtf_shops[i]) * TILE, x, y);
         if(d < best_d) {
             best_d = d;
             best = i;
@@ -1226,7 +1227,7 @@ static void manage_boats(void) {
     }
     if(boats >= 3) return;
     for(int i = 0; i < GTF_PIER_COUNT && boats < 3; i++) {
-        float px = gtf_piers[i].tx * TILE + 8.0f, py = gtf_piers[i].ty * TILE + 8.0f;
+        float px = PTX(gtf_piers[i]) * TILE + 8.0f, py = PTY(gtf_piers[i]) * TILE + 8.0f;
         float d = dist2(px, py, G.cam_x, G.cam_y);
         if(d > 520 * 520 || d < 260 * 260) continue;
         bool taken = false;

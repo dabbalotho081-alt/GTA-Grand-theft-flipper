@@ -131,8 +131,13 @@ const char* const* menu_items(int* n) {
 }
 
 const char* const* pause_items(int* n) {
-    static const char* const items[] = {"Resume", "City map", "Controls", "Quit to menu"};
-    *n = 4;
+    static const char* items[5];
+    items[0] = "Resume";
+    items[1] = "City map and GPS";
+    items[2] = nav_auto() ? "GPS to mission targets: on" : "GPS to mission targets: off";
+    items[3] = "Controls";
+    items[4] = "Quit to menu";
+    *n = 5;
     return items;
 }
 
@@ -307,12 +312,14 @@ void game_frame(float dt, uint32_t keys) {
             return_state = S_PLAY;
             G.map_x = G.p.x;
             G.map_y = G.p.y;
+            if(G.map_zoom < 3) G.map_zoom = 3;
             G.state = S_MAP;
             audio_engine(0);
             break;
         }
         world_update(dt);
         story_update(dt);
+        nav_update(dt);
         break;
     case S_PAUSE: {
         int n;
@@ -329,13 +336,18 @@ void game_frame(float dt, uint32_t keys) {
                 return_state = S_PAUSE;
                 G.map_x = G.p.x;
                 G.map_y = G.p.y;
+                if(G.map_zoom < 3) G.map_zoom = 3;
                 G.state = S_MAP;
                 break;
             case 2:
+                nav_set_auto(!nav_auto());
+                break;
+            case 3:
                 return_state = S_PAUSE;
                 G.state = S_CONTROLS;
                 break;
-            case 3:
+            case 4:
+                nav_clear();
                 to_menu();
                 break;
             }
@@ -343,15 +355,44 @@ void game_frame(float dt, uint32_t keys) {
         break;
     }
     case S_MAP: {
-        float speed = 900 * dt * ((keys & KEY_BRAKE) ? 3 : 1);
+        // Arrows move the cursor; Space and Shift zoom; Enter sets or clears a GPS waypoint;
+        // Q jumps between landmarks; R turns mission routes on and off.
+        static const float ZOOM_TILES[5] = {8, 4, 2, 1, 0.5f}; // tiles per HUD pixel
+        float speed = 420 * ZOOM_TILES[G.map_zoom] * TILE * dt;
         if(keys & KEY_LEFT) G.map_x -= speed;
         if(keys & KEY_RIGHT) G.map_x += speed;
         if(keys & KEY_UP) G.map_y -= speed;
         if(keys & KEY_DOWN) G.map_y += speed;
         G.map_x = m_clamp(G.map_x, 0, WORLD_W);
         G.map_y = m_clamp(G.map_y, 0, WORLD_H);
+        if((G.pressed & KEY_FIRE) && G.map_zoom < 4) G.map_zoom++;
+        if((G.pressed & KEY_BRAKE) && G.map_zoom > 0) G.map_zoom--;
+        if(G.pressed & KEY_WEAPON) {
+            G.map_pick = (G.map_pick + 1) % GTF_LANDMARK_COUNT;
+            G.map_x = PTX(gtf_landmarks[G.map_pick]) * TILE + TILE / 2.0f;
+            G.map_y = PTY(gtf_landmarks[G.map_pick]) * TILE + TILE / 2.0f;
+            if(G.map_zoom < 3) G.map_zoom = 3;
+            show_msg(gtf_landmarks[G.map_pick].name);
+        }
+        if(G.pressed & KEY_RADIO) {
+            nav_set_auto(!nav_auto());
+            show_msg(nav_auto() ? "GPS to mission targets: on" : "GPS to mission targets: off");
+        }
+        if(G.pressed & KEY_ENTER) {
+            int k;
+            float wx, wy;
+            float pick = 12 * ZOOM_TILES[G.map_zoom] * TILE;
+            if(nav_active(&k, &wx, &wy) && k == NAV_WAYPOINT && m_abs(wx - G.map_x) < pick && m_abs(wy - G.map_y) < pick) {
+                nav_clear();
+                show_msg("Waypoint removed");
+            } else {
+                nav_set(G.map_x, G.map_y, NAV_WAYPOINT);
+                if(nav_active(NULL, NULL, NULL)) show_msg("Waypoint set: follow the GPS");
+            }
+        }
         G.time += dt;
-        if(G.pressed & (KEY_BACK | KEY_MAP | KEY_ENTER)) G.state = return_state;
+        if(G.msg_time > 0) G.msg_time -= dt;
+        if(G.pressed & (KEY_BACK | KEY_MAP)) G.state = return_state;
         break;
     }
     case S_CONTROLS:
