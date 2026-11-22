@@ -46,10 +46,26 @@ An Xbox-style controller works too: left stick or D-pad to move, triggers to dri
 X get in/out, B handbrake, Y weapon, RB radio, Start pause, Back map. Esc also lets go of the
 mouse.
 
+## The buildings and streets
+
+Every building has its real footprint and height, and where OpenStreetMap knows them, its real
+roof shape (gabled, hipped, pyramid, dome), facade colour and material, and roof colour. The rest
+are filled in from the kind of building: Gruenderzeit plaster with framed windows and cornices,
+brick, glass office towers that light up floor by floor at night, Plattenbau panels, warehouses,
+stone churches and public buildings. Houses get pitched tiled roofs and chimneys.
+
+The streets have what's really there: 370,000 street trees, traffic lights at the 10,000 junctions
+that have them, BVG bus stops with shelters, blue U-Bahn signs over the stairs, Litfasssaeulen,
+benches, street lamps, zebra crossings and tram tracks. BVG double-deckers and ivory taxis drive
+among the cars. Landmarks are modelled: the Fernsehturm, Brandenburger Tor, Reichstag dome,
+Siegessaeule, Berliner Dom, Rotes Rathaus, Oberbaumbruecke, Hauptbahnhof, Olympiastadion,
+Funkturm and Gedaechtniskirche.
+
 ## Life in the city
 
 Drivers keep to the right, slow down for bends, keep a gap to the car in front, stop at red
-lights and go on green, pull over for police with their sirens on, pass a stopped car, and put
+lights and go on green, give way at junctions without lights and stop at zebra crossings, pull
+over for police with their sirens on, pass a stopped car, and put
 their foot down when there's shooting. Every junction has traffic lights on a cycle of green,
 amber and a moment of red both ways. People walk along the pavements, wait at the kerb for green
 before crossing, stop for a chat now and then, jump out of the way of cars, and run when there's
@@ -100,7 +116,8 @@ That makes `build/GTF.exe` and `build/gtf.html`. `tools/embed.py` puts the map i
 missions, briefings and songs in `../files` into both.
 
 The map in `data/` comes from OpenStreetMap through `tools/gen_city.py` (it needs pyosmium, numpy
-and Pillow, and takes a few minutes):
+and Pillow, and takes a few minutes). It's stored deflate-compressed; `src/inflate.c` unpacks it
+when the game starts.
 
 ```sh
 python3 tools/gen_city.py Berlin.osm.pbf preview.png   # from https://download.bbbike.org/osm/bbbike/Berlin/

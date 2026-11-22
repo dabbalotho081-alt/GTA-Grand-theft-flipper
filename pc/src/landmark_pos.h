@@ -5,10 +5,15 @@ static const struct {
     const char* name;
     float tx, ty;
 } LANDMARK_POS[] = {
+    {"Berliner Dom", 1548.0f, 1265.3f},
     {"Brandenburger Tor", 1435.9f, 1287.3f},
     {"Fernsehturm", 1588.8f, 1251.6f},
     {"Funkturm", 955.6f, 1375.9f},
     {"Gedaechtniskirche", 1230.7f, 1377.7f},
+    {"Hauptbahnhof", 1396.2f, 1219.0f},
+    {"Oberbaumbruecke", 1763.6f, 1402.0f},
+    {"Olympiastadion", 775.2f, 1299.2f},
     {"Reichstag", 1428.1f, 1269.2f},
+    {"Rotes Rathaus", 1584.3f, 1271.2f},
     {"Siegessaeule", 1302.7f, 1301.2f},
 };

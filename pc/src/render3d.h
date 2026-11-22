@@ -17,6 +17,12 @@ enum {
     MAT_PAVING,
     MAT_LEAVES,
     MAT_CONCRETE, // walls without windows
+    MAT_BRICK,
+    MAT_CURTAIN, // a glass office tower
+    MAT_PANEL, // Plattenbau
+    MAT_INDUSTRIAL,
+    MAT_STONE,
+    MAT_HOUSE, // plaster, but no shop fronts
 };
 
 extern const char* const SHADER_WORLD_VS;

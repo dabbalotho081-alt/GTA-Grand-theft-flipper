@@ -9,9 +9,13 @@ Usage:
 Needs pyosmium, numpy and Pillow. The input is the BBBike Berlin extract
 (https://download.bbbike.org/osm/bbbike/Berlin/Berlin.osm.pbf), which also covers BER airport.
 
-Writes pc/data/city.tiles, city.heights, city.names and streets.txt. Each is "GTF" + a letter,
-then width, height and chunk size (u16), an offset per 32x32 chunk and one past the end (u32),
-then each chunk run-length coded: (run, value) pairs, with 2-byte values in city.names.
+Writes, in pc/data, one byte per tile for each of: tiles.z (what's there), heights.z (buildings,
+metres / 2), style.z (facade colour and material), roof.z (roof colour and shape) and props.z
+(street trees, traffic lights, bus stops, U-Bahn entrances, lamps, benches, advertising columns,
+zebra crossings, tram tracks); names.z, the street names per tile (32x32 chunks, run-length coded
+as (run, u16) triples after a header and an offset per chunk), and streets.z, the names
+themselves. Each .z file is "GTFZ", the unpacked size (u32), then raw deflate. The colour
+palettes go to pc/src/palette.h.
 
 Map data (c) OpenStreetMap contributors, ODbL 1.0.
 """
@@ -19,6 +23,7 @@ import os
 import struct
 import sys
 import unicodedata
+import zlib
 
 import numpy as np
 import osmium
@@ -67,12 +72,117 @@ TYPE_HEIGHT = {
 }
 DEFAULT_HEIGHT = 14
 
+# --- Building looks --------------------------------------------------------------------------------------
+# Facade colours (sRGB 0..1), grouped by material; roof colours.
+FACADE = [
+    (0.88, 0.82, 0.68), (0.84, 0.68, 0.44), (0.85, 0.62, 0.52), (0.68, 0.74, 0.62), (0.76, 0.76, 0.74),
+    (0.92, 0.91, 0.88), (0.90, 0.84, 0.60), (0.66, 0.72, 0.78), (0.82, 0.66, 0.66), (0.80, 0.74, 0.64),  # 0-9 plaster
+    (0.62, 0.30, 0.22), (0.50, 0.24, 0.18), (0.48, 0.32, 0.24), (0.82, 0.72, 0.50),  # 10-13 brick
+    (0.30, 0.45, 0.50), (0.28, 0.38, 0.52), (0.40, 0.44, 0.48), (0.42, 0.36, 0.30),  # 14-17 glass
+    (0.86, 0.86, 0.83), (0.74, 0.75, 0.74), (0.82, 0.78, 0.70), (0.86, 0.82, 0.66),  # 18-21 panel
+    (0.62, 0.63, 0.64), (0.72, 0.68, 0.60), (0.50, 0.56, 0.62), (0.36, 0.37, 0.38),  # 22-25 industrial
+    (0.78, 0.70, 0.56), (0.60, 0.58, 0.54), (0.42, 0.40, 0.38),  # 26-28 stone
+    (0.16, 0.16, 0.17), (0.72, 0.20, 0.16), (0.30, 0.48, 0.32),  # 29-31 others
+]
+ROOF = [
+    (0.62, 0.30, 0.20), (0.45, 0.20, 0.16), (0.40, 0.28, 0.22), (0.24, 0.24, 0.26), (0.32, 0.34, 0.38),
+    (0.50, 0.50, 0.52), (0.66, 0.66, 0.66), (0.20, 0.20, 0.20), (0.58, 0.56, 0.52), (0.36, 0.46, 0.30),
+    (0.40, 0.62, 0.52), (0.58, 0.60, 0.62), (0.30, 0.40, 0.46), (0.70, 0.25, 0.20), (0.85, 0.85, 0.83),
+    (0.18, 0.22, 0.32),
+]
+(M_PLASTER, M_BRICK, M_GLASS, M_PANEL, M_INDUSTRIAL, M_STONE) = range(6)
+MATERIAL_COLOURS = {M_PLASTER: range(0, 10), M_BRICK: range(10, 13), M_GLASS: range(14, 18), M_PANEL: range(18, 22),
+                    M_INDUSTRIAL: range(22, 26), M_STONE: range(26, 29)}
+(R_FLAT, R_GABLED, R_HIPPED, R_PYRAMID, R_DOME) = range(5)
+ROOF_SHAPES = {"flat": R_FLAT, "gabled": R_GABLED, "double_saltbox": R_GABLED, "saltbox": R_GABLED,
+               "gambrel": R_GABLED, "mansard": R_HIPPED, "skillion": R_GABLED, "half-hipped": R_HIPPED,
+               "hipped": R_HIPPED, "side_hipped": R_HIPPED, "pyramidal": R_PYRAMID, "dome": R_DOME,
+               "onion": R_DOME, "round": R_DOME, "cone": R_PYRAMID}
+COLOUR_NAMES = {
+    "white": (0.92, 0.92, 0.90), "black": (0.15, 0.15, 0.15), "grey": (0.55, 0.55, 0.55), "gray": (0.55, 0.55, 0.55),
+    "lightgrey": (0.75, 0.75, 0.75), "lightgray": (0.75, 0.75, 0.75), "darkgrey": (0.35, 0.35, 0.35),
+    "darkgray": (0.35, 0.35, 0.35), "silver": (0.7, 0.7, 0.72), "red": (0.70, 0.22, 0.18),
+    "darkred": (0.48, 0.18, 0.15), "maroon": (0.45, 0.16, 0.14), "brown": (0.45, 0.30, 0.22),
+    "yellow": (0.90, 0.82, 0.45), "beige": (0.84, 0.78, 0.64), "cream": (0.90, 0.86, 0.72),
+    "ivory": (0.92, 0.90, 0.80), "orange": (0.88, 0.56, 0.30), "pink": (0.86, 0.64, 0.64),
+    "blue": (0.30, 0.42, 0.62), "lightblue": (0.62, 0.72, 0.84), "green": (0.32, 0.50, 0.34),
+    "lightgreen": (0.62, 0.76, 0.58), "tan": (0.76, 0.66, 0.50), "sandybrown": (0.86, 0.66, 0.44),
+}
+ROOF_MATERIALS = {"roof_tiles": 0, "tile": 0, "clay": 0, "concrete": 5, "metal": 11, "copper": 10, "slate": 4,
+                  "tar_paper": 7, "asphalt": 7, "gravel": 8, "glass": 12, "grass": 9, "plants": 9, "eternit": 5,
+                  "zinc": 11, "solar_panels": 15, "thatch": 2, "wood": 2}
+HOUSES = {"house", "detached", "semidetached_house", "terrace", "bungalow", "farm", "cabin", "church", "chapel",
+          "farm_auxiliary", "barn"}
+
+
+def parse_colour(text):
+    text = (text or "").strip().lower().replace(" ", "").replace("_", "")
+    if text.startswith("#") and len(text) in (4, 7):
+        h = text[1:]
+        if len(h) == 3:
+            h = "".join(ch * 2 for ch in h)
+        try:
+            return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+        except ValueError:
+            return None
+    return COLOUR_NAMES.get(text)
+
+
+def nearest(palette, rgb, choices=None):
+    idxs = choices if choices is not None else range(len(palette))
+    return min(idxs, key=lambda i: sum((a - b) ** 2 for a, b in zip(palette[i], rgb)))
+
+
+def building_look(tags, height, seed):
+    """(style byte, roof byte): facade colour (5 bits) and material (3); roof colour (4) and shape (3)."""
+    kind = tags.get("building", "yes")
+    levels = number(tags.get("building:levels", "")) or height / 3.2
+    mat = {"brick": M_BRICK, "glass": M_GLASS, "concrete": M_PANEL, "metal": M_INDUSTRIAL, "steel": M_INDUSTRIAL,
+           "stone": M_STONE, "sandstone": M_STONE, "plaster": M_PLASTER, "wood": M_PLASTER}.get(
+        (tags.get("building:material") or "").split(";")[0])
+    if mat is None:
+        if kind in ("office", "commercial") and height >= 35:
+            mat = M_GLASS
+        elif kind in ("industrial", "warehouse", "retail", "supermarket", "hangar", "service", "manufacture"):
+            mat = M_INDUSTRIAL
+        elif kind in ("church", "cathedral", "chapel", "government", "public", "palace", "castle"):
+            mat = M_STONE if seed % 3 else M_BRICK
+        elif kind in ("apartments", "residential", "yes") and levels >= 9:
+            mat = M_PANEL  # Plattenbau and post-war blocks
+        elif kind in ("school", "university", "college", "train_station") and seed % 2:
+            mat = M_BRICK
+        elif height > 70:
+            mat = M_GLASS
+        else:
+            mat = M_PLASTER if seed % 9 else M_BRICK
+    rgb = parse_colour(tags.get("building:colour"))
+    col = nearest(FACADE, rgb, MATERIAL_COLOURS.get(mat)) if rgb else \
+        list(MATERIAL_COLOURS[mat])[seed % len(MATERIAL_COLOURS[mat])]
+    shape = ROOF_SHAPES.get(tags.get("roof:shape", ""))
+    if shape is None:
+        shape = (R_GABLED if seed % 3 else R_HIPPED) if kind in HOUSES else R_FLAT
+    rrgb = parse_colour(tags.get("roof:colour"))
+    if rrgb:
+        rcol = nearest(ROOF, rrgb)
+    elif tags.get("roof:material") in ROOF_MATERIALS:
+        rcol = ROOF_MATERIALS[tags["roof:material"]]
+    elif shape == R_DOME:
+        rcol = 10
+    elif shape != R_FLAT:
+        rcol = (0, 0, 1, 2, 3, 4)[seed % 6]
+    else:
+        rcol = (5, 6, 7, 8, 5, 9)[seed % 6]
+    return (col & 31) | (mat << 5), (rcol & 15) | (shape << 4)
+
 # Landmarks the game models itself: their OSM buildings are left out, and their real positions
 # are written to pc/src/landmark_pos.h. (OSM name fragment -> game name.)
 MODELLED = [("Brandenburger Tor", "Brandenburger Tor", 52.5163, 13.3777), ("Fernsehturm", "Fernsehturm", 52.5208, 13.4094),
             ("Siegessäule", "Siegessaeule", 52.5145, 13.3501), ("Funkturm", "Funkturm", 52.5050, 13.2780),
             ("Kaiser-Wilhelm-Gedächtnis", "Gedaechtniskirche", 52.5048, 13.3350),
-            ("Reichstagsgebäude", "Reichstag", 52.5186, 13.3762)]
+            ("Reichstagsgebäude", "Reichstag", 52.5186, 13.3762), ("Berliner Dom", "Berliner Dom", 52.5191, 13.4010),
+            ("Berliner Rathaus", "Rotes Rathaus", 52.5185, 13.4083), ("Rotes Rathaus", "Rotes Rathaus", 52.5185, 13.4083),
+            ("Oberbaumbrücke", "Oberbaumbruecke", 52.5019, 13.4456),
+            ("Hauptbahnhof", "Hauptbahnhof", 52.5251, 13.3694), ("Olympiastadion", "Olympiastadion", 52.5147, 13.2395)]
 
 
 def project(lat, lon, scale):
@@ -117,8 +227,15 @@ class City:
         self.adraw = {k: ImageDraw.Draw(v) for k, v in self.areas.items()}
         self.height = Image.new("L", big, 0)
         self.hdraw = ImageDraw.Draw(self.height)
+        self.style = Image.new("L", big, 0)
+        self.sdraw = ImageDraw.Draw(self.style)
+        self.roof = Image.new("L", big, 0)
+        self.rdraw = ImageDraw.Draw(self.roof)
+        # Street furniture, per tile.
+        self.trees = np.zeros((TH, TW), dtype=np.uint8)
+        self.feature = np.zeros((TH, TW), dtype=np.uint8)
         small = (TW, TH)
-        self.lines = {k: Image.new("L", small, 0) for k in ("major", "minor", "foot", "rail", "runway", "taxiway")}
+        self.lines = {k: Image.new("L", small, 0) for k in ("major", "minor", "foot", "rail", "runway", "taxiway", "tram")}
         self.ldraw = {k: ImageDraw.Draw(v) for k, v in self.lines.items()}
         self.names = Image.new("I", small, 0)
         self.ndraw = ImageDraw.Draw(self.names)
@@ -210,6 +327,9 @@ def read(pbf, c):
                 c.area("building", rings)
                 h = building_height(tags)
                 c.area(None, rings, value=max(1, min(255, int(round(h / 2)))), draw=c.hdraw)
+                style, roof = building_look(tags, h, (obj.id * 2654435761) >> 7)
+                c.area(None, rings, value=style, draw=c.sdraw)
+                c.area(None, rings, value=roof, draw=c.rdraw)
                 c.buildings += 1
             elif aw == "aerodrome":
                 c.area("aerodrome", rings)
@@ -250,12 +370,59 @@ def read(pbf, c):
             c.line("foot", pts)
         elif rw in RAILS:
             c.line("rail", pts)
+        elif rw == "tram":
+            c.line("tram", pts)
         elif aw == "runway":
             c.line("runway", pts, 5)
         elif aw == "taxiway":
             c.line("taxiway", pts, 2)
         elif ww in ("river", "canal"):
             c.wide("water", [(x * SS, y * SS) for x, y in pts], 40 if ww == "river" else 18)
+
+
+# Street furniture: (feature code, priority when two share a tile).
+F_SIGNAL, F_BUS, F_UBAHN, F_LAMP, F_BENCH, F_COLUMN, F_ZEBRA = 1, 2, 3, 4, 5, 6, 7
+PRIORITY = {F_SIGNAL: 7, F_UBAHN: 6, F_BUS: 5, F_COLUMN: 4, F_ZEBRA: 3, F_LAMP: 2, F_BENCH: 1}
+
+
+def node_feature(tags):
+    hw = tags.get("highway")
+    if hw == "traffic_signals":
+        return F_SIGNAL
+    if tags.get("railway") == "subway_entrance":
+        return F_UBAHN
+    if hw == "bus_stop":
+        return F_BUS
+    if tags.get("advertising") == "column":
+        return F_COLUMN
+    if hw == "crossing" and (tags.get("crossing") in ("zebra", "uncontrolled", "marked") or tags.get("crossing_ref") == "zebra"):
+        return F_ZEBRA
+    if hw == "street_lamp":
+        return F_LAMP
+    if tags.get("amenity") == "bench":
+        return F_BENCH
+    return 0
+
+
+def read_nodes(pbf, c):
+    fp = (osmium.FileProcessor(pbf)
+          .with_filter(osmium.filter.EntityFilter(osmium.osm.NODE))
+          .with_filter(osmium.filter.KeyFilter("natural", "highway", "railway", "amenity", "advertising")))
+    for n in fp:
+        if not n.location.valid() or not in_bbox(n.lat, n.lon, 0):
+            continue
+        x, y = project(n.lat, n.lon, 1)
+        tx, ty = int(x), int(y)
+        if not (0 <= tx < TW and 0 <= ty < TH):
+            continue
+        tags = n.tags
+        if tags.get("natural") == "tree":
+            if c.trees[ty, tx] < 3:
+                c.trees[ty, tx] += 1
+            continue
+        f = node_feature(tags)
+        if f and PRIORITY[f] > PRIORITY.get(int(c.feature[ty, tx]), 0):
+            c.feature[ty, tx] = f
 
 
 def coverage(img):
@@ -322,10 +489,31 @@ def classify(c):
     h = np.where(g == T_BUILDING, np.maximum(h, 2), 0).astype(np.uint8)
     names = np.asarray(c.names, dtype=np.int32)
     names = np.where(np.isin(g, [T_ROAD, T_STREET]), names, 0).astype(np.uint16)
-    return g, h, names
+    # Each tile's facade and roof come from the sample where its building is tallest.
+    hs = np.asarray(c.height, dtype=np.uint8).reshape(TH, SS, TW, SS).transpose(0, 2, 1, 3).reshape(TH, TW, SS * SS)
+    pick = hs.argmax(axis=2)[..., None]
+    style = np.take_along_axis(np.asarray(c.style, dtype=np.uint8).reshape(TH, SS, TW, SS).transpose(0, 2, 1, 3)
+                               .reshape(TH, TW, SS * SS), pick, axis=2)[..., 0]
+    roof = np.take_along_axis(np.asarray(c.roof, dtype=np.uint8).reshape(TH, SS, TW, SS).transpose(0, 2, 1, 3)
+                              .reshape(TH, TW, SS * SS), pick, axis=2)[..., 0]
+    style = np.where(g == T_BUILDING, style, 0).astype(np.uint8)
+    roof = np.where(g == T_BUILDING, roof, 0).astype(np.uint8)
+    tram = np.asarray(c.lines["tram"]) > 0
+    props = (np.minimum(c.trees, 3) | (c.feature << 2) | (tram.astype(np.uint8) << 6)).astype(np.uint8)
+    props = np.where(np.isin(g, [T_BUILDING, T_WATER]), props & 0x40, props).astype(np.uint8)
+    return g, h, names, style, roof, props
 
 
-def write_rle(path, magic, arr, two_bytes=False):
+def write_z(path, data):
+    """"GTFZ", the unpacked size, then the data as raw deflate."""
+    z = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+    packed = z.compress(bytes(data)) + z.flush()
+    with open(path, "wb") as f:
+        f.write(b"GTFZ" + struct.pack("<I", len(data)) + packed)
+    return 8 + len(packed)
+
+
+def rle(magic, arr, two_bytes=False):
     cw, ch = TW // CHUNK, TH // CHUNK
     head = magic + struct.pack("<HHH", TW, TH, CHUNK)
     offsets, body = [], bytearray()
@@ -348,9 +536,7 @@ def write_rle(path, magic, arr, two_bytes=False):
                     body.append(v)
                 i = j
     offsets.append(base + len(body))
-    with open(path, "wb") as f:
-        f.write(head + struct.pack(f"<{len(offsets)}I", *offsets) + body)
-    return base + len(body)
+    return head + struct.pack(f"<{len(offsets)}I", *offsets) + body
 
 
 PREVIEW = {T_BUILDING: (90, 84, 92), T_ROAD: (250, 240, 210), T_STREET: (205, 200, 190), T_FOOT: (165, 160, 152),
@@ -365,14 +551,25 @@ def main():
     c = City()
     print(f"{TW} x {TH} tiles of {METRES_PER_TILE:.1f} m; reading {sys.argv[1]}...")
     read(sys.argv[1], c)
-    print(f"{c.buildings} buildings, {len(c.name_ids)} street names; classifying...")
-    g, h, names = classify(c)
-    sizes = [write_rle(os.path.join(out, "city.tiles"), b"GTFT", g),
-             write_rle(os.path.join(out, "city.heights"), b"GTFH", h),
-             write_rle(os.path.join(out, "city.names"), b"GTFN", names, True)]
-    with open(os.path.join(out, "streets.txt"), "w", encoding="ascii") as f:
-        for name, _ in sorted(c.name_ids.items(), key=lambda kv: kv[1]):
-            f.write(name + "\n")
+    read_nodes(sys.argv[1], c)
+    print(f"{c.buildings} buildings, {len(c.name_ids)} street names, {int((c.trees > 0).sum())} tiles with trees; "
+          "classifying...")
+    g, h, names, style, roof, props = classify(c)
+    for old in ("city.tiles", "city.heights", "city.names", "streets.txt"):
+        if os.path.exists(os.path.join(out, old)):
+            os.remove(os.path.join(out, old))
+    streets = "".join(name + "\n" for name, _ in sorted(c.name_ids.items(), key=lambda kv: kv[1])).encode("ascii")
+    sizes = {name: write_z(os.path.join(out, name), data) for name, data in (
+        ("tiles.z", g.tobytes()), ("heights.z", h.tobytes()), ("style.z", style.tobytes()), ("roof.z", roof.tobytes()),
+        ("props.z", props.tobytes()), ("names.z", rle(b"GTFN", names, True)), ("streets.z", streets))}
+    with open(os.path.join(root, "src", "palette.h"), "w") as f:
+        f.write("// Generated by pc/tools/gen_city.py: facade and roof colours (sRGB) for style.z and roof.z.\n")
+        f.write("#pragma once\n\n")
+        for name, pal in (("FACADE_COLOURS", FACADE), ("ROOF_COLOURS", ROOF)):
+            f.write(f"static const float {name}[{len(pal)}][3] = {{\n")
+            for r, gg, b in pal:
+                f.write(f"    {{{r:.2f}f, {gg:.2f}f, {b:.2f}f}},\n")
+            f.write("};\n")
     with open(os.path.join(root, "src", "landmark_pos.h"), "w") as f:
         f.write("// Generated by pc/tools/gen_city.py: where the modelled landmarks really are, in tiles.\n")
         f.write("#pragma once\n\nstatic const struct {\n    const char* name;\n    float tx, ty;\n} LANDMARK_POS[] = {\n")
@@ -381,7 +578,8 @@ def main():
         f.write("};\n")
     print("landmarks:", c.landmarks)
     counts = np.bincount(g.reshape(-1), minlength=12)
-    print("bytes:", sizes, "tile counts:", counts.tolist())
+    print("bytes:", sizes, "total", sum(sizes.values()), "tile counts:", counts.tolist())
+    print("features:", np.bincount((props >> 2 & 15).reshape(-1), minlength=8).tolist(), "tram tiles:", int((props & 64).sum() // 64))
     if len(sys.argv) > 2:
         lut = np.zeros((256, 3), dtype=np.uint8)
         for t, col in PREVIEW.items():

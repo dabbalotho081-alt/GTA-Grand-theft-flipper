@@ -143,37 +143,26 @@ char* fmt_money(char* buf, long v) {
 }
 
 // --- The Berlin map -------------------------------------------------------------------------------------
-// pc/data/city.tiles, city.heights and city.names (see pc/tools/gen_city.py): a header, an offset
-// per 32x32 chunk and one past the end, then each chunk as runs of (count, value).
+// pc/data/*.z (see pc/tools/gen_city.py), each deflate-packed: one byte per tile for the ground,
+// building heights, facades, roofs and street furniture; the street names per tile (32x32 chunks
+// of (run, u16) triples, kept packed and unpacked a chunk at a time); and the names themselves.
 
-extern const uint8_t asset_tiles[], asset_heights[], asset_names[], asset_streets[];
-extern const uint32_t asset_tiles_size, asset_heights_size, asset_names_size, asset_streets_size;
+extern const uint8_t asset_tiles[], asset_heights[], asset_style[], asset_roof[], asset_props[], asset_names[],
+    asset_streets[];
+extern const uint32_t asset_tiles_size, asset_heights_size, asset_style_size, asset_roof_size, asset_props_size,
+    asset_names_size, asset_streets_size;
+
+long unpack_z(const uint8_t* file, uint32_t size, uint8_t* out, uint32_t out_len); // inflate.c
 
 static uint8_t tiles[MAP_H][MAP_W];
 static uint8_t heights[MAP_H][MAP_W]; // metres / 2
+static uint8_t styles[MAP_H][MAP_W];
+static uint8_t roofs[MAP_H][MAP_W];
+static uint8_t props[MAP_H][MAP_W];
+static uint8_t names_rle[4 << 20];
 
 static uint32_t u32_at(const uint8_t* p) {
     return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-
-static bool header_ok(const uint8_t* m, uint32_t size, char kind) {
-    if(size < 10 || m[0] != 'G' || m[1] != 'T' || m[2] != 'F' || m[3] != kind) return false;
-    int w = m[4] | (m[5] << 8), h = m[6] | (m[7] << 8), chunk = m[8] | (m[9] << 8);
-    return w == MAP_W && h == MAP_H && chunk == MAP_CHUNK;
-}
-
-static void unpack(const uint8_t* m, uint8_t (*out)[MAP_W]) {
-    const int cw = MAP_W / MAP_CHUNK, ch = MAP_H / MAP_CHUNK, n = MAP_CHUNK * MAP_CHUNK;
-    for(int cy = 0; cy < ch; cy++) {
-        for(int cx = 0; cx < cw; cx++) {
-            int k = cy * cw + cx;
-            uint32_t start = u32_at(m + 10 + 4 * k), end = u32_at(m + 10 + 4 * (k + 1));
-            int t = 0;
-            for(uint32_t i = start; i + 1 < end && t < n; i += 2) {
-                for(int r = 0; r < m[i] && t < n; r++, t++) out[cy * MAP_CHUNK + t / MAP_CHUNK][cx * MAP_CHUNK + t % MAP_CHUNK] = m[i + 1];
-            }
-        }
-    }
 }
 
 // Street names: kept packed, one chunk unpacked at a time when asked.
@@ -182,9 +171,9 @@ static char street_text[262144];
 static const char* streets[MAX_STREETS];
 static int street_count;
 
-static void load_streets(void) {
-    uint32_t n = asset_streets_size < sizeof(street_text) - 1 ? asset_streets_size : sizeof(street_text) - 1;
-    mem_copy(street_text, asset_streets, n);
+static bool load_streets(void) {
+    long n = unpack_z(asset_streets, asset_streets_size, (uint8_t*)street_text, sizeof(street_text) - 1);
+    if(n < 0) return false;
     street_text[n] = 0;
     streets[0] = "";
     street_count = 1;
@@ -194,6 +183,7 @@ static void load_streets(void) {
         while(*p && *p != '\n') p++;
         if(*p) *p++ = 0;
     }
+    return true;
 }
 
 const char* street_name(int tx, int ty) {
@@ -203,7 +193,7 @@ const char* street_name(int tx, int ty) {
     const int cw = MAP_W / MAP_CHUNK;
     int k = (ty / MAP_CHUNK) * cw + tx / MAP_CHUNK;
     if(k != cached) {
-        const uint8_t* m = asset_names;
+        const uint8_t* m = names_rle;
         uint32_t start = u32_at(m + 10 + 4 * k), end = u32_at(m + 10 + 4 * (k + 1));
         int t = 0;
         for(uint32_t i = start; i + 2 < end && t < MAP_CHUNK * MAP_CHUNK; i += 3) {
@@ -216,15 +206,33 @@ const char* street_name(int tx, int ty) {
     return id < street_count ? streets[id] : "";
 }
 
+static bool layer(const uint8_t* file, uint32_t size, uint8_t (*out)[MAP_W]) {
+    return unpack_z(file, size, &out[0][0], MAP_W * MAP_H) == MAP_W * MAP_H;
+}
+
 bool map_load(void) {
-    if(!header_ok(asset_tiles, asset_tiles_size, 'T') || !header_ok(asset_heights, asset_heights_size, 'H') ||
-       !header_ok(asset_names, asset_names_size, 'N')) {
+    if(!layer(asset_tiles, asset_tiles_size, tiles) || !layer(asset_heights, asset_heights_size, heights) ||
+       !layer(asset_style, asset_style_size, styles) || !layer(asset_roof, asset_roof_size, roofs) ||
+       !layer(asset_props, asset_props_size, props)) {
         return false;
     }
-    unpack(asset_tiles, tiles);
-    unpack(asset_heights, heights);
-    load_streets();
-    return true;
+    long n = unpack_z(asset_names, asset_names_size, names_rle, sizeof(names_rle));
+    if(n < 10 || names_rle[0] != 'G' || names_rle[3] != 'N') return false;
+    int w = names_rle[4] | (names_rle[5] << 8), h = names_rle[6] | (names_rle[7] << 8);
+    if(w != MAP_W || h != MAP_H) return false;
+    return load_streets();
+}
+
+uint8_t tile_style(int tx, int ty) {
+    return (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) ? 0 : styles[ty][tx];
+}
+
+uint8_t tile_roof(int tx, int ty) {
+    return (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) ? 0 : roofs[ty][tx];
+}
+
+uint8_t tile_props(int tx, int ty) {
+    return (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) ? 0 : props[ty][tx];
 }
 
 uint8_t map_tile(int tx, int ty) {
@@ -321,6 +329,21 @@ static int lane_run(int tx, int ty, int dx, int dy) {
 bool junction(int tx, int ty) {
     if(!lane_tile(tx, ty)) return false;
     return lane_run(tx, ty, 1, 0) >= 5 && lane_run(tx, ty, 0, 1) >= 5;
+}
+
+// Does this junction have traffic lights? Yes if OpenStreetMap has signals on it or right by it.
+bool junction_lights(int tx, int ty) {
+    int ax = tx, ay = ty, bx = tx, by = ty;
+    for(int k = 0; k < 6 && junction(ax - 1, ay); k++) ax--;
+    for(int k = 0; k < 6 && junction(ax, ay - 1); k++) ay--;
+    for(int k = 0; k < 6 && junction(bx + 1, by); k++) bx++;
+    for(int k = 0; k < 6 && junction(bx, by + 1); k++) by++;
+    for(int y = ay - 2; y <= by + 2; y++) {
+        for(int x = ax - 2; x <= bx + 2; x++) {
+            if(PROP_FEATURE(tile_props(x, y)) == FEAT_SIGNAL) return true;
+        }
+    }
+    return false;
 }
 
 // Each junction runs its own cycle: east-west green, amber, all red, then north-south.

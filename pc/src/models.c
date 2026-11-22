@@ -5,7 +5,7 @@
 
 static int car_mesh[GTF_CAR_MODEL_COUNT];
 static int police_mesh, lightbar_mesh, tank_hull, tank_turret;
-static int ped_upper[5], ped_leg;
+static int ped_upper[4][4], cop_upper[4], ped_arm, ped_leg, bus_mesh, taxi_sign;
 static int heli_body, heli_rotor;
 static int cube_mesh, ring_mesh;
 
@@ -14,7 +14,7 @@ typedef struct {
     int mesh;
     float x, z, scale;
 } Landmark;
-#define MAX_LANDMARKS 8
+#define MAX_LANDMARKS 14
 static Landmark landmarks[MAX_LANDMARKS];
 static int landmark_count;
 
@@ -74,25 +74,66 @@ static Shape shape_of(int m) {
     return s;
 }
 
+// A wheel: a tyre round the z axis with a silver hub on the outside.
+static void wheel(float x, float y, float z, float r, float w, float out) {
+    const int N = 10;
+    Col tyre = col(0.07f, 0.07f, 0.08f), hub = col(0.72f, 0.73f, 0.75f);
+    for(int i = 0; i < N; i++) {
+        float a0 = 2 * PI * i / N, a1 = 2 * PI * (i + 1) / N, am = (a0 + a1) / 2;
+        V3 p0 = v3(x + m_cos(a0) * r, y + m_sin(a0) * r, z - w / 2), p1 = v3(x + m_cos(a1) * r, y + m_sin(a1) * r, z - w / 2);
+        V3 q0 = v3(p0.x, p0.y, z + w / 2), q1 = v3(p1.x, p1.y, z + w / 2);
+        mb_quad(p0, p1, q1, q0, v3(m_cos(am), m_sin(am), 0), tyre, MAT_PLAIN);
+        // The outer face: tyre wall, then the hub.
+        float fz = z + out * w / 2;
+        V3 c = v3(x, y, fz + out * 0.05f), h0 = v3(x + m_cos(a0) * r * 0.6f, y + m_sin(a0) * r * 0.6f, fz + out * 0.05f),
+           h1 = v3(x + m_cos(a1) * r * 0.6f, y + m_sin(a1) * r * 0.6f, fz + out * 0.05f);
+        V3 n = v3(0, 0, out);
+        mb_quad(v3(p0.x, p0.y, fz), v3(p1.x, p1.y, fz), h1, h0, n, tyre, MAT_PLAIN);
+        mb_vert(c, n, hub, MAT_PLAIN);
+        mb_vert(h0, n, hub, MAT_PLAIN);
+        mb_vert(h1, n, hub, MAT_PLAIN);
+    }
+}
+
 static void wheels(float len, float wid, float r) {
     for(int i = 0; i < 4; i++) {
-        float x = (i < 2 ? 1 : -1) * len * 0.32f, z = (i & 1 ? 1 : -1) * (wid / 2 - 0.5f);
-        mb_box(v3(x - r, 0, z - 0.75f), v3(x + r, r * 2, z + 0.75f), dark(), MAT_PLAIN);
-        mb_box(v3(x - r * 0.5f, r * 0.5f, z - 0.8f), v3(x + r * 0.5f, r * 1.5f, z + 0.8f), col(0.6f, 0.6f, 0.62f), MAT_PLAIN);
+        float x = (i < 2 ? 1 : -1) * len * 0.32f, side = (i & 1) ? 1.0f : -1.0f;
+        wheel(x, r, side * (wid / 2 - 0.55f), r, 1.3f, side);
     }
 }
 
 static void build_car(int m, bool police) {
     Shape s = shape_of(m);
     float L = s.len, W = s.wid, g = s.ground, top = g + s.body;
-    Col paint = col(1, 1, 1);
+    Col paint = col(1, 1, 1), trim = col(0.1f, 0.1f, 0.11f), chrome = col(0.75f, 0.76f, 0.78f);
     wheels(L, W, 1.5f);
-    // Body, with a slightly lower bonnet.
-    mb_box(v3(-L / 2, g, -W / 2), v3(L / 2, top - 0.3f, W / 2), paint, MAT_PAINT);
-    mb_taper(v3(-L / 2, top - 0.3f, -W / 2), v3(L / 2, top, W / 2), 0.6f, 0.3f, 0.2f, paint, MAT_PAINT, paint, MAT_PAINT);
+    // Wheel arches: dark openings round the tyres.
+    for(int i = 0; i < 4; i++) {
+        float x = (i < 2 ? 1 : -1) * L * 0.32f, z = (i & 1 ? 1 : -1) * (W / 2 + 0.03f);
+        mb_box(v3(x - 1.9f, g, z - 0.04f), v3(x + 1.9f, g + 1.4f, z + 0.04f), trim, MAT_PLAIN);
+    }
+    // The body: a lower tub, then a bonnet and boot that slope away from the cabin.
+    mb_box(v3(-L / 2, g, -W / 2), v3(L / 2, top - 0.5f, W / 2), paint, MAT_PAINT);
+    mb_taper(v3(-L / 2, top - 0.5f, -W / 2), v3(L / 2, top, W / 2), 1.2f, 0.5f, 0.3f, paint, MAT_PAINT, paint, MAT_PAINT);
+    // A chrome line along the waist, and door seams.
+    for(int side = -1; side <= 1; side += 2) {
+        float z = side * (W / 2 + 0.02f);
+        mb_box(v3(-L / 2 + 0.6f, top - 0.6f, z - 0.03f), v3(L / 2 - 0.6f, top - 0.45f, z + 0.03f), chrome, MAT_PLAIN);
+        if(s.cabin > 0.02f) {
+            float doors[2] = {L * s.cab_to - 0.3f, L * (s.cab_from + s.cab_to) / 2};
+            for(int d = 0; d < 2; d++) mb_box(v3(doors[d] - 0.05f, g + 0.5f, z - 0.03f), v3(doors[d] + 0.05f, top - 0.6f, z + 0.03f), trim, MAT_PLAIN);
+        }
+    }
     if(s.cabin > 0.02f) {
         float x0 = L * s.cab_from, x1 = L * s.cab_to;
         mb_taper(v3(x0, top, -W / 2 + 0.4f), v3(x1, top + s.cabin, W / 2 - 0.4f), s.cabin * 0.9f, s.cabin * 0.5f, 0.5f, col(1, 1, 1), MAT_GLASS, paint, MAT_PAINT);
+        // The pillar between the doors, and the mirrors.
+        float bx = (x0 + x1) / 2 - 0.2f;
+        mb_box(v3(bx - 0.25f, top, -W / 2 + 0.35f), v3(bx + 0.25f, top + s.cabin - 0.05f, W / 2 - 0.35f), paint, MAT_PAINT);
+        for(int side = -1; side <= 1; side += 2) {
+            float z = side * (W / 2 + 0.35f);
+            mb_box(v3(x1 - 0.9f, top + 0.2f, z - 0.35f), v3(x1 - 0.2f, top + 0.8f, z + 0.35f), paint, MAT_PAINT);
+        }
     } else if(s.body > 4) {
         // A van: windscreen and side windows on the front of the box.
         mb_box(v3(L / 2 - 0.05f, top - 2.4f, -W / 2 + 0.5f), v3(L / 2 + 0.05f, top - 0.6f, W / 2 - 0.5f), col(1, 1, 1), MAT_GLASS);
@@ -102,22 +143,60 @@ static void build_car(int m, bool police) {
         mb_taper(v3(L * 0.12f, top, -W / 2 + 0.5f), v3(L * 0.16f, top + 1.6f, W / 2 - 0.5f), 0.6f, 0, 0, col(1, 1, 1), MAT_GLASS, col(1, 1, 1), MAT_GLASS);
         mb_box(v3(-L * 0.2f, top - 0.3f, -W / 2 + 1), v3(L * 0.05f, top + 0.9f, W / 2 - 1), col(0.25f, 0.15f, 0.1f), MAT_PLAIN);
     }
-    // Bumpers and lights.
-    mb_box(v3(L / 2 - 0.2f, g - 0.1f, -W / 2), v3(L / 2 + 0.3f, g + 0.8f, W / 2), dark(), MAT_PLAIN);
-    mb_box(v3(-L / 2 - 0.3f, g - 0.1f, -W / 2), v3(-L / 2 + 0.2f, g + 0.8f, W / 2), dark(), MAT_PLAIN);
+    // Bumpers, a grille, number plates and lights.
+    mb_box(v3(L / 2 - 0.2f, g - 0.1f, -W / 2), v3(L / 2 + 0.3f, g + 0.9f, W / 2), trim, MAT_PLAIN);
+    mb_box(v3(-L / 2 - 0.3f, g - 0.1f, -W / 2), v3(-L / 2 + 0.2f, g + 0.9f, W / 2), trim, MAT_PLAIN);
+    mb_box(v3(L / 2 - 0.05f, g + 1.0f, -W * 0.22f), v3(L / 2 + 0.1f, top - 1.0f, W * 0.22f), trim, MAT_PLAIN);
+    mb_box(v3(L / 2 + 0.28f, g + 0.15f, -1.1f), v3(L / 2 + 0.34f, g + 0.75f, 1.1f), col(0.95f, 0.95f, 0.92f), MAT_PLAIN);
+    mb_box(v3(-L / 2 - 0.34f, g + 0.15f, -1.1f), v3(-L / 2 - 0.28f, g + 0.75f, 1.1f), col(0.95f, 0.95f, 0.92f), MAT_PLAIN);
     for(int side = -1; side <= 1; side += 2) {
-        float z = side * (W / 2 - 1.2f);
-        mb_box(v3(L / 2 - 0.1f, top - 1.3f, z - 0.8f), v3(L / 2 + 0.15f, top - 0.6f, z + 0.8f), col(1, 0.96f, 0.85f), MAT_LIGHT);
-        mb_box(v3(-L / 2 - 0.15f, top - 1.3f, z - 0.8f), v3(-L / 2 + 0.1f, top - 0.6f, z + 0.8f), col(0.95f, 0.08f, 0.06f), MAT_LIGHT);
+        float z = side * (W / 2 - 1.3f);
+        mb_box(v3(L / 2 - 0.1f, top - 1.4f, z - 1.0f), v3(L / 2 + 0.12f, top - 0.7f, z + 1.0f), col(1, 0.96f, 0.85f), MAT_LIGHT);
+        mb_box(v3(-L / 2 - 0.12f, top - 1.4f, z - 1.0f), v3(-L / 2 + 0.1f, top - 0.7f, z + 1.0f), col(0.95f, 0.08f, 0.06f), MAT_LIGHT);
     }
     if(police) {
-        // Berlin blue down the sides, and "POLIZEI" in spirit.
+        // Berlin blue down the sides.
         Col blue = col(0.12f, 0.25f, 0.62f);
         mb_box(v3(-L / 2, g + 0.6f, -W / 2 - 0.06f), v3(L / 2, g + 1.4f, -W / 2 + 0.02f), blue, MAT_PLAIN);
         mb_box(v3(-L / 2, g + 0.6f, W / 2 - 0.02f), v3(L / 2, g + 1.4f, W / 2 + 0.06f), blue, MAT_PLAIN);
         mb_box(v3(L * 0.05f - 2, g + 0.2f, -W / 2 - 0.06f), v3(L * 0.05f + 2, top - 0.4f, -W / 2 + 0.02f), blue, MAT_PLAIN);
         mb_box(v3(L * 0.05f - 2, g + 0.2f, W / 2 - 0.02f), v3(L * 0.05f + 2, top - 0.4f, W / 2 + 0.06f), blue, MAT_PLAIN);
     }
+}
+
+// The BVG double-decker: yellow, two rows of windows, a white roof and a destination board.
+#define BUS_LEN 37.0f
+#define BUS_WID 8.0f
+static void build_bus(void) {
+    float L = BUS_LEN, W = BUS_WID, g = 1.0f;
+    Col paint = col(1, 1, 1), trim = col(0.08f, 0.08f, 0.09f);
+    for(int i = 0; i < 3; i++) {
+        float x = i == 0 ? L * 0.34f : (i == 1 ? -L * 0.22f : -L * 0.34f);
+        wheel(x, 1.8f, -(W / 2 - 0.6f), 1.8f, 1.4f, -1);
+        wheel(x, 1.8f, W / 2 - 0.6f, 1.8f, 1.4f, 1);
+    }
+    mb_box(v3(-L / 2, g, -W / 2), v3(L / 2, g + 1.2f, W / 2), trim, MAT_PLAIN);
+    mb_box(v3(-L / 2, g + 1.2f, -W / 2), v3(L / 2, g + 13.5f, W / 2), paint, MAT_PAINT);
+    mb_box(v3(-L / 2 + 0.3f, g + 13.5f, -W / 2 + 0.3f), v3(L / 2 - 0.3f, g + 14.1f, W / 2 - 0.3f), col(0.94f, 0.94f, 0.92f), MAT_PLAIN);
+    // Window bands on both decks, both sides, and the front.
+    for(int deck = 0; deck < 2; deck++) {
+        float y0 = g + (deck ? 8.6f : 3.6f), y1 = y0 + 3.6f;
+        mb_box(v3(-L / 2 + 1.5f, y0, -W / 2 - 0.05f), v3(L / 2 - 1, y1, W / 2 + 0.05f), col(1, 1, 1), MAT_GLASS);
+        mb_box(v3(L / 2 - 0.2f, y0 - (deck ? 0 : 1.5f), -W / 2 + 0.4f), v3(L / 2 + 0.06f, y1, W / 2 - 0.4f), col(1, 1, 1), MAT_GLASS);
+    }
+    mb_box(v3(L / 2 + 0.02f, g + 7.6f, -W / 2 + 1), v3(L / 2 + 0.1f, g + 8.4f, W / 2 - 1), col(1, 0.65f, 0.15f), MAT_LIGHT); // destination
+    for(int side = -1; side <= 1; side += 2) {
+        float z = side * (W / 2 - 1.2f);
+        mb_box(v3(L / 2 - 0.1f, g + 2, z - 0.8f), v3(L / 2 + 0.12f, g + 2.8f, z + 0.8f), col(1, 0.96f, 0.85f), MAT_LIGHT);
+        mb_box(v3(-L / 2 - 0.12f, g + 2, z - 0.8f), v3(-L / 2 + 0.1f, g + 3.2f, z + 0.8f), col(0.95f, 0.08f, 0.06f), MAT_LIGHT);
+    }
+}
+
+float model_half_len(int m, bool bus) {
+    if(bus) return BUS_LEN / 2;
+    if(gtf_car_models[m].kind == GTF_KIND_BIKE) return 4.5f;
+    if(gtf_car_models[m].kind == GTF_KIND_BOAT) return m == GTF_MODEL_PARTYFLOSS ? 10 : 8;
+    return shape_of(m).len / 2;
 }
 
 static void build_bike(void) {
@@ -162,23 +241,44 @@ static void build_tank(void) {
 // --- People ------------------------------------------------------------------------------------------------
 
 static const Col SKINS[4] = {{0.47f, 0.31f, 0.22f, 1}, {0.92f, 0.76f, 0.63f, 1}, {0.78f, 0.59f, 0.43f, 1}, {0.62f, 0.44f, 0.32f, 1}};
+static const Col HAIR[4] = {{0.12f, 0.08f, 0.06f, 1}, {0.35f, 0.22f, 0.12f, 1}, {0.75f, 0.62f, 0.35f, 1}, {0.5f, 0.5f, 0.5f, 1}};
+enum { HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BALD, HAIR_POLICE };
 
-static void build_upper(Col skin, int hat) {
+// Torso, neck and head (the arms and legs are separate so they can swing).
+static void build_upper(Col skin, int hair, Col hair_col) {
     Col cloth = col(1, 1, 1);
     mb_taper(v3(-0.7f, 2.6f, -1.15f), v3(0.7f, 5.0f, 1.15f), 0, 0, -0.1f, cloth, MAT_PAINT, cloth, MAT_PAINT);
-    for(int side = -1; side <= 1; side += 2) {
-        float z = side * 1.5f;
-        mb_box(v3(-0.35f, 3.0f, z - 0.3f), v3(0.35f, 4.9f, z + 0.3f), cloth, MAT_PAINT);
-        mb_box(v3(-0.3f, 2.5f, z - 0.28f), v3(0.3f, 3.0f, z + 0.28f), skin, MAT_PLAIN);
-    }
+    mb_box(v3(-0.72f, 2.55f, -1.17f), v3(0.72f, 2.85f, 1.17f), col(0.12f, 0.1f, 0.09f), MAT_PLAIN); // a belt
     mb_box(v3(-0.25f, 5.0f, -0.3f), v3(0.25f, 5.3f, 0.3f), skin, MAT_PLAIN);
     mb_box(v3(-0.65f, 5.2f, -0.6f), v3(0.65f, 6.5f, 0.6f), skin, MAT_PLAIN);
-    if(hat == 1) {
+    mb_box(v3(0.64f, 5.85f, -0.4f), v3(0.68f, 6.0f, -0.18f), col(0.1f, 0.1f, 0.12f), MAT_PLAIN); // eyes
+    mb_box(v3(0.64f, 5.85f, 0.18f), v3(0.68f, 6.0f, 0.4f), col(0.1f, 0.1f, 0.12f), MAT_PLAIN);
+    switch(hair) {
+    case HAIR_SHORT:
+        mb_box(v3(-0.72f, 6.1f, -0.66f), v3(0.5f, 6.75f, 0.66f), hair_col, MAT_PLAIN);
+        break;
+    case HAIR_LONG:
+        mb_box(v3(-0.75f, 6.1f, -0.68f), v3(0.55f, 6.8f, 0.68f), hair_col, MAT_PLAIN);
+        mb_box(v3(-0.8f, 4.6f, -0.7f), v3(-0.2f, 6.4f, 0.7f), hair_col, MAT_PLAIN);
+        break;
+    case HAIR_CAP:
+        mb_box(v3(-0.75f, 6.3f, -0.7f), v3(0.7f, 6.85f, 0.7f), hair_col, MAT_PLAIN);
+        mb_box(v3(0.4f, 6.3f, -0.6f), v3(1.3f, 6.42f, 0.6f), hair_col, MAT_PLAIN);
+        break;
+    case HAIR_BALD:
+        mb_box(v3(-0.7f, 6.4f, -0.62f), v3(0.6f, 6.55f, 0.62f), skin, MAT_PLAIN);
+        break;
+    case HAIR_POLICE:
         mb_box(v3(-0.75f, 6.3f, -0.7f), v3(0.75f, 6.9f, 0.7f), col(0.1f, 0.12f, 0.25f), MAT_PLAIN);
         mb_box(v3(0.4f, 6.3f, -0.7f), v3(1.3f, 6.45f, 0.7f), col(0.05f, 0.05f, 0.08f), MAT_PLAIN);
-    } else {
-        mb_box(v3(-0.72f, 6.1f, -0.66f), v3(0.5f, 6.75f, 0.66f), col(0.18f, 0.12f, 0.08f), MAT_PLAIN);
+        break;
     }
+}
+
+// An arm hangs from the shoulder at the origin: a sleeve, then the hand.
+static void build_arm(void) {
+    mb_box(v3(-0.32f, -2.0f, -0.3f), v3(0.32f, 0, 0.3f), col(1, 1, 1), MAT_PAINT);
+    mb_box(v3(-0.28f, -2.45f, -0.26f), v3(0.28f, -2.0f, 0.26f), col(0.85f, 0.66f, 0.52f), MAT_PLAIN);
 }
 
 static void build_leg(void) {
@@ -346,6 +446,112 @@ static void reichstag(void) {
     landmark_done(1 / LANDMARK_K); // already at full size
 }
 
+// The Berliner Dom: a sandstone body, the great green dome with its lantern, four corner towers.
+static void berliner_dom(void) {
+    float x, z;
+    if(!at("Berliner Dom", &x, &z)) return;
+    Col stone = col(0.72f, 0.66f, 0.54f), copper = col(0.36f, 0.58f, 0.5f);
+    mb_box(v3(x - 40, 0, z - 32), v3(x + 40, 34, z + 32), stone, MAT_STONE);
+    mb_box(v3(x - 42, 34, z - 34), v3(x + 42, 37, z + 34), col(0.6f, 0.55f, 0.45f), MAT_PLAIN);
+    mb_cylinder(v3(x, 37, z), 20, 20, 14, 16, stone, MAT_STONE, false);
+    mb_sphere(v3(x, 51, z), 20, 6, 16, copper, MAT_PLAIN);
+    mb_cylinder(v3(x, 68, z), 4, 3, 10, 8, stone, MAT_STONE, true);
+    mb_sphere(v3(x, 80, z), 3.2f, 3, 8, copper, MAT_PLAIN);
+    mb_box(v3(x - 0.4f, 82, z - 0.4f), v3(x + 0.4f, 88, z + 0.4f), col(0.85f, 0.7f, 0.3f), MAT_PLAIN);
+    for(int k = 0; k < 4; k++) {
+        float tx = x + (k & 1 ? 34 : -34), tz = z + (k & 2 ? 26 : -26);
+        mb_box(v3(tx - 6, 34, tz - 6), v3(tx + 6, 48, tz + 6), stone, MAT_STONE);
+        mb_sphere(v3(tx, 50, tz), 6, 4, 8, copper, MAT_PLAIN);
+        mb_cylinder(v3(tx, 55, tz), 1.5f, 0.5f, 6, 6, copper, MAT_PLAIN, true);
+    }
+    landmark_done(1);
+}
+
+// The Rotes Rathaus: a red brick block round a courtyard, and its clock tower.
+static void rotes_rathaus(void) {
+    float x, z;
+    if(!at("Rotes Rathaus", &x, &z)) return;
+    Col brick = col(0.66f, 0.3f, 0.22f);
+    mb_box(v3(x - 45, 0, z - 30), v3(x + 45, 27, z + 30), brick, MAT_BRICK);
+    mb_box(v3(x - 46, 27, z - 31), v3(x + 46, 29, z + 31), col(0.5f, 0.24f, 0.18f), MAT_PLAIN);
+    mb_box(v3(x - 9, 0, z - 9 - 22), v3(x + 9, 58, z + 9 - 22), brick, MAT_BRICK);
+    mb_box(v3(x - 10.5f, 58, z - 10.5f - 22), v3(x + 10.5f, 61, z + 10.5f - 22), col(0.5f, 0.24f, 0.18f), MAT_PLAIN);
+    mb_box(v3(x - 7, 61, z - 7 - 22), v3(x + 7, 70, z + 7 - 22), brick, MAT_BRICK);
+    // Clock faces.
+    for(int k = 0; k < 4; k++) {
+        float fx = x + (k == 0 ? 9.1f : k == 1 ? -9.1f : 0), fz = z - 22 + (k == 2 ? 9.1f : k == 3 ? -9.1f : 0);
+        mb_box(v3(fx - (k < 2 ? 0.1f : 3), 48, fz - (k < 2 ? 3 : 0.1f)), v3(fx + (k < 2 ? 0.1f : 3), 54, fz + (k < 2 ? 3 : 0.1f)), col(0.95f, 0.92f, 0.8f), MAT_LIGHT);
+    }
+    mb_cylinder(v3(x, 70, z - 22), 4, 0.5f, 8, 8, col(0.3f, 0.45f, 0.4f), MAT_PLAIN, false);
+    landmark_done(1);
+}
+
+// The Oberbaumbruecke: brick arches across the Spree and two crenellated towers in the middle.
+static void oberbaumbruecke(void) {
+    float x, z;
+    if(!at("Oberbaumbruecke", &x, &z)) return;
+    Col brick = col(0.62f, 0.3f, 0.22f);
+    for(int side = -1; side <= 1; side += 2) {
+        float tz = z + side * 9;
+        mb_box(v3(x - 4, 0, tz - 4), v3(x + 4, 26, tz + 4), brick, MAT_BRICK);
+        mb_taper(v3(x - 4.5f, 26, tz - 4.5f), v3(x + 4.5f, 30, tz + 4.5f), -0.5f, -0.5f, -0.5f, brick, MAT_BRICK, brick, MAT_BRICK);
+        for(int k = 0; k < 4; k++) {
+            float cx = x + (k & 1 ? 3.6f : -3.6f), cz = tz + (k & 2 ? 3.6f : -3.6f);
+            mb_box(v3(cx - 1, 30, cz - 1), v3(cx + 1, 33, cz + 1), brick, MAT_BRICK);
+        }
+    }
+    // The arcade along the river sides.
+    for(int k = -3; k <= 3; k++) {
+        if(k == 0) continue;
+        float ax = x + k * 12;
+        for(int side = -1; side <= 1; side += 2) mb_box(v3(ax - 1.5f, -3, z + side * 15 - 1.5f), v3(ax + 1.5f, 6, z + side * 15 + 1.5f), brick, MAT_BRICK);
+    }
+    landmark_done(1);
+}
+
+// Berlin Hauptbahnhof: the long glass train hall, crossed by two office bridges.
+static void hauptbahnhof(void) {
+    float x, z;
+    if(!at("Hauptbahnhof", &x, &z)) return;
+    Col glass = col(1, 1, 1), steel = col(0.6f, 0.62f, 0.66f);
+    for(int i = 0; i < 6; i++) {
+        float a0 = PI * i / 6, a1 = PI * (i + 1) / 6;
+        V3 n = v3(0, m_sin((a0 + a1) / 2), -m_cos((a0 + a1) / 2));
+        float y0 = 12 + m_sin(a0) * 14, y1 = 12 + m_sin(a1) * 14, z0 = z - m_cos(a0) * 22, z1 = z - m_cos(a1) * 22;
+        mb_quad(v3(x - 110, y0, z0), v3(x + 110, y0, z0), v3(x + 110, y1, z1), v3(x - 110, y1, z1), n, glass, MAT_GLASS);
+    }
+    mb_box(v3(x - 110, 0, z - 22), v3(x + 110, 12, z - 21), steel, MAT_PLAIN);
+    mb_box(v3(x - 110, 0, z + 21), v3(x + 110, 12, z + 22), steel, MAT_PLAIN);
+    for(int k = -1; k <= 1; k += 2) {
+        float bx = x + k * 20;
+        mb_box(v3(bx - 8, 0, z - 60), v3(bx + 8, 46, z - 30), col(1, 1, 1), MAT_CURTAIN);
+        mb_box(v3(bx - 8, 0, z + 30), v3(bx + 8, 46, z + 60), col(1, 1, 1), MAT_CURTAIN);
+        mb_box(v3(bx - 8, 30, z - 30), v3(bx + 8, 46, z + 30), col(1, 1, 1), MAT_CURTAIN);
+    }
+    landmark_done(1);
+}
+
+// The Olympiastadion: an oval bowl of stands, a ring of pale stone outside, the roof round it.
+static void olympiastadion(void) {
+    float x, z;
+    if(!at("Olympiastadion", &x, &z)) return;
+    const int N = 28;
+    Col stone = col(0.8f, 0.76f, 0.66f), seats = col(0.25f, 0.35f, 0.6f), roof = col(0.9f, 0.9f, 0.88f);
+    for(int i = 0; i < N; i++) {
+        float a0 = 2 * PI * i / N, a1 = 2 * PI * (i + 1) / N, am = (a0 + a1) / 2;
+        float rx = 95, rz = 70, ix = 55, iz = 38;
+        V3 o0 = v3(x + m_cos(a0) * rx, 0, z + m_sin(a0) * rz), o1 = v3(x + m_cos(a1) * rx, 0, z + m_sin(a1) * rz);
+        V3 i0 = v3(x + m_cos(a0) * ix, 2, z + m_sin(a0) * iz), i1 = v3(x + m_cos(a1) * ix, 2, z + m_sin(a1) * iz);
+        V3 n = v3(m_cos(am), 0, m_sin(am));
+        mb_quad(o0, o1, v3(o1.x, 26, o1.z), v3(o0.x, 26, o0.z), n, stone, MAT_STONE);
+        mb_quad(v3(i0.x, 2, i0.z), v3(i1.x, 2, i1.z), v3(o1.x, 26, o1.z), v3(o0.x, 26, o0.z), v3(-n.x * 0.6f, 0.8f, -n.z * 0.6f), seats, MAT_PLAIN);
+        mb_quad(v3(o0.x, 34, o0.z), v3(o1.x, 34, o1.z), v3(x + m_cos(a1) * 72, 34, z + m_sin(a1) * 52), v3(x + m_cos(a0) * 72, 34, z + m_sin(a0) * 52), v3(0, 1, 0), roof, MAT_PLAIN);
+        if(i % 2 == 0) mb_box(v3(o0.x - 0.6f, 0, o0.z - 0.6f), v3(o0.x + 0.6f, 34, o0.z + 0.6f), stone, MAT_PLAIN);
+    }
+    mb_quad(v3(x - 50, 0.6f, z - 34), v3(x - 50, 0.6f, z + 34), v3(x + 50, 0.6f, z + 34), v3(x + 50, 0.6f, z - 34), v3(0, 1, 0), col(0.3f, 0.55f, 0.28f), MAT_GRASS);
+    landmark_done(1);
+}
+
 // --- Setup and drawing -------------------------------------------------------------------------------------
 
 void models_init(void) {
@@ -365,11 +571,25 @@ void models_init(void) {
     lightbar_mesh = mb_upload(-1);
     mb_begin();
     build_tank();
-    for(int i = 0; i < 5; i++) {
+    for(int sk = 0; sk < 4; sk++) {
+        for(int h = 0; h < 4; h++) {
+            mb_begin();
+            build_upper(SKINS[sk], h, h == HAIR_CAP ? CAR_PAINT[(sk * 3 + 1) % 12] : HAIR[(sk + h) % 4]);
+            ped_upper[sk][h] = mb_upload(-1);
+        }
         mb_begin();
-        build_upper(SKINS[i % 4], i == 4 ? 1 : 0);
-        ped_upper[i] = mb_upload(-1);
+        build_upper(SKINS[sk], HAIR_POLICE, HAIR[0]);
+        cop_upper[sk] = mb_upload(-1);
     }
+    mb_begin();
+    build_arm();
+    ped_arm = mb_upload(-1);
+    mb_begin();
+    build_bus();
+    bus_mesh = mb_upload(-1);
+    mb_begin();
+    mb_box(v3(-1.2f, 0, -2.2f), v3(1.2f, 1.5f, 2.2f), col(1, 0.9f, 0.35f), MAT_LIGHT);
+    taxi_sign = mb_upload(-1);
     mb_begin();
     build_leg();
     ped_leg = mb_upload(-1);
@@ -386,6 +606,11 @@ void models_init(void) {
     siegessaeule();
     funkturm();
     gedaechtniskirche();
+    berliner_dom();
+    rotes_rathaus();
+    oberbaumbruecke();
+    hauptbahnhof();
+    olympiastadion();
     reichstag();
 }
 
@@ -405,7 +630,7 @@ void draw_landmarks(V3 eye) {
 
 void draw_car3d(int i, float y) {
     const Car* c = &G.cars[i];
-    Col paint = c->police ? col(0.93f, 0.94f, 0.96f) : CAR_PAINT[c->color % 12];
+    Col paint = c->police ? col(0.93f, 0.94f, 0.96f) : c->bus ? col(0.98f, 0.8f, 0.08f) : c->taxi ? col(0.93f, 0.89f, 0.74f) : CAR_PAINT[c->color % 12];
     if(c->health <= 0) paint = col(0.12f, 0.11f, 0.1f);
     // A little body roll in corners and dip when braking, from the sideways and forward speed.
     float ca = m_cos(c->a), sa = m_sin(c->a);
@@ -425,8 +650,12 @@ void draw_car3d(int i, float y) {
     rollm.m[9] = -sr;
     rollm.m[10] = cr;
     M4 m = m_mul(base, rollm);
-    int mesh = c->police ? police_mesh : car_mesh[c->model];
+    int mesh = c->bus ? bus_mesh : c->police ? police_mesh : car_mesh[c->model];
     draw(mesh, m, paint, DRAW_OPAQUE);
+    if(c->taxi) {
+        Shape s = shape_of(c->model);
+        draw(taxi_sign, m_mul(m, m_translate(-1, s.ground + s.body + s.cabin, 0)), col(1, 1, 1), DRAW_OPAQUE);
+    }
     if(c->police) {
         bool on = c->driver == DRIVER_COP && G.p.wanted > 0;
         bool flip = ((int)(G.time * 8) & 1);
@@ -441,22 +670,29 @@ void draw_car3d(int i, float y) {
     if(gtf_car_models[c->model].kind == GTF_KIND_BIKE && c->driver != DRIVER_NONE) {
         bool player = i == G.p.car;
         Col shirt = player ? col(0.95f, 0.75f, 0.12f) : CAR_PAINT[(c->color + 5) % 12];
-        draw(ped_upper[player ? 1 : c->color % 4], m_mul(m, m_translate(-1.2f, 0.4f, 0)), shirt, DRAW_OPAQUE);
+        draw(ped_upper[player ? 1 : c->color % 4][player ? 0 : c->color % 4], m_mul(m, m_translate(-1.2f, 0.4f, 0)), shirt, DRAW_OPAQUE);
     }
 }
 
 void draw_ped3d(float x, float y, float z, float a, float anim, Col shirt, Col pants, int look, bool dead, bool cop) {
-    int upper = cop ? ped_upper[4] : ped_upper[look & 3];
+    int upper = cop ? cop_upper[look & 3] : ped_upper[look & 3][(look >> 2) & 3];
+    float sc = 0.92f + ((look >> 4) & 7) * 0.023f; // people come in different heights
     if(dead) {
-        M4 m = m_mul(m_place(x, y + 0.7f, z, a, 1, 1, 1), m_pitch(-PI / 2));
+        M4 m = m_mul(m_place(x, y + 0.7f, z, a, sc, sc, sc), m_pitch(-PI / 2));
         draw(upper, m, shirt, DRAW_OPAQUE);
         draw(ped_leg, m_mul(m, m_translate(0, 2.7f, -0.55f)), pants, DRAW_OPAQUE);
         draw(ped_leg, m_mul(m, m_translate(0, 2.7f, 0.55f)), pants, DRAW_OPAQUE);
+        draw(ped_arm, m_mul(m, m_mul(m_translate(0, 4.8f, -1.5f), m_pitch(0.4f))), shirt, DRAW_OPAQUE);
+        draw(ped_arm, m_mul(m, m_mul(m_translate(0, 4.8f, 1.5f), m_pitch(-0.3f))), shirt, DRAW_OPAQUE);
         return;
     }
-    M4 base = m_place(x, y, z, a, 1, 1, 1);
+    M4 base = m_place(x, y, z, a, sc, sc, sc);
     float swing = m_sin(anim * 10) * 0.6f;
-    draw(upper, m_mul(base, m_translate(0, m_abs(m_sin(anim * 10)) * 0.15f, 0)), shirt, DRAW_OPAQUE);
+    M4 body = m_mul(base, m_translate(0, m_abs(m_sin(anim * 10)) * 0.15f, 0));
+    draw(upper, body, shirt, DRAW_OPAQUE);
+    // Arms swing against the legs.
+    draw(ped_arm, m_mul(body, m_mul(m_translate(0, 4.85f, -1.5f), m_pitch(-swing * 0.8f))), shirt, DRAW_OPAQUE);
+    draw(ped_arm, m_mul(body, m_mul(m_translate(0, 4.85f, 1.5f), m_pitch(swing * 0.8f))), shirt, DRAW_OPAQUE);
     draw(ped_leg, m_mul(base, m_mul(m_translate(0, 2.7f, -0.55f), m_pitch(swing))), pants, DRAW_OPAQUE);
     draw(ped_leg, m_mul(base, m_mul(m_translate(0, 2.7f, 0.55f), m_pitch(-swing))), pants, DRAW_OPAQUE);
 }

@@ -105,10 +105,23 @@ static inline bool tile_walkable(uint8_t t) {
     return tile_drivable(t) || t == T_FOREST;
 }
 float building_metres(int tx, int ty); // real height of the building on a tile, 0 if none
+// Building looks: style = facade colour (bits 0-4, palette.h) and material (5-7, MAT_*);
+// roof = roof colour (bits 0-3) and shape (4-6, ROOF_*).
+uint8_t tile_style(int tx, int ty);
+uint8_t tile_roof(int tx, int ty);
+enum { FM_PLASTER, FM_BRICK, FM_GLASS, FM_PANEL, FM_INDUSTRIAL, FM_STONE };
+enum { ROOF_FLAT, ROOF_GABLED, ROOF_HIPPED, ROOF_PYRAMID, ROOF_DOME };
+// Street furniture: trees (bits 0-1, how many), a feature (bits 2-5, FEAT_*), tram tracks (bit 6).
+uint8_t tile_props(int tx, int ty);
+enum { FEAT_NONE, FEAT_SIGNAL, FEAT_BUS, FEAT_UBAHN, FEAT_LAMP, FEAT_BENCH, FEAT_COLUMN, FEAT_ZEBRA };
+#define PROP_TREES(p) ((p) & 3)
+#define PROP_FEATURE(p) (((p) >> 2) & 15)
+#define PROP_TRAM(p) (((p) >> 6) & 1)
 const char* street_name(int tx, int ty); // "" where there isn't one
 bool junction(int tx, int ty); // a road tile where streets cross
 enum { LIGHT_RED, LIGHT_AMBER, LIGHT_GREEN };
 int light_state(int tx, int ty, int d); // for traffic heading d (0 N, 1 E, 2 S, 3 W)
+bool junction_lights(int tx, int ty); // signals here? (otherwise give way)
 uint32_t hash_xy(int x, int y);
 bool place_xy(const char* name, float* x, float* y); // landmark or district centre
 const char* district_at(float x, float y);
@@ -144,6 +157,8 @@ typedef struct {
     uint8_t dir;
     float stuck, think; // think: police aim timer, or how long a frightened driver keeps fleeing
     float overtake; // seconds left passing on the other side of the road
+    bool bus, taxi; // a BVG double-decker; an ivory Berlin taxi
+    float half_len; // for bumping into walls and each other
 } Car;
 
 enum { DRIVER_NONE, DRIVER_AI, DRIVER_PLAYER, DRIVER_COP };
@@ -276,6 +291,7 @@ typedef struct {
     float title_time;
     float mouse_dx; // mouse movement since the last frame (turns you on foot)
     float state_time; // seconds in the current state
+    bool photo; // tests: no HUD, the title camera circles (cam_x, cam_y)
 } Game;
 
 extern Game G;
@@ -290,6 +306,7 @@ void world_update(float dt);
 int car_spawn(uint8_t model, float x, float y, float a, uint8_t driver);
 void car_damage(int i, int amount);
 int ped_spawn(uint8_t kind, float x, float y);
+float model_half_len(int model, bool bus); // models.c
 bool car_is_boat(const Car* c);
 const char* weapon_name(int w);
 int nearest_pickup(uint8_t type, float x, float y);

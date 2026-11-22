@@ -230,7 +230,7 @@ void game_frame(float dt, uint32_t keys) {
 
     switch(G.state) {
     case S_TITLE:
-        attract_camera(dt);
+        if(!G.photo) attract_camera(dt);
         G.keys = 0;
         world_update(dt);
         G.keys = keys;
@@ -456,6 +456,10 @@ void game_frame(float dt, uint32_t keys) {
 
     render3d_frame();
     ui_clear();
+    if(G.photo) {
+        gpu_end(&fb[0][0], UW, UH);
+        return;
+    }
     if(G.state == S_PLAY || G.state == S_PAUSE || G.state == S_WASTED || G.state == S_BUSTED) render_hud();
     render_screen();
     gpu_end(&fb[0][0], UW, UH);

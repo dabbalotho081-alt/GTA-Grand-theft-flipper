@@ -135,6 +135,7 @@ int car_spawn(uint8_t model, float x, float y, float a, uint8_t driver) {
     c->driver = driver;
     c->gx = (int16_t)((int)x / TILE);
     c->gy = (int16_t)((int)y / TILE);
+    c->half_len = model_half_len(model, false);
     return i;
 }
 
@@ -181,9 +182,15 @@ static void spawn_traffic(bool police) {
     }
     if(!n) return;
     int d = dirs[rng() % n];
-    uint8_t model = police ? GTF_MODEL_TEMPELHOF_RS : random_model();
+    // Main roads get the odd BVG bus; saloons are sometimes taxis.
+    bool bus = !police && map_tile(tx, ty) == T_ROAD && rng() % 8 == 0;
+    uint8_t model = police ? GTF_MODEL_TEMPELHOF_RS : bus ? GTF_MODEL_LIEFERBLITZ : random_model();
     int i = car_spawn(model, tx * TILE + TILE / 2.0f, ty * TILE + TILE / 2.0f, m_atan2(DY[d], DX[d]), police ? DRIVER_COP : DRIVER_AI);
     if(i < 0) return;
+    G.cars[i].bus = bus;
+    if(bus) G.cars[i].half_len = model_half_len(model, true);
+    G.cars[i].taxi = !bus && !police && (model == GTF_MODEL_PENDLER || model == GTF_MODEL_FAMILIA || model == GTF_MODEL_KOMBI_90 ||
+                                         model == GTF_MODEL_DIREKTOR) && rng() % 3 == 0;
     G.cars[i].dir = (uint8_t)d;
     G.cars[i].police = police;
     if(police) {
@@ -358,6 +365,8 @@ static void blow_up_car(int i) {
     story_car_destroyed(i);
 }
 
+static bool car_near(const Car* c, float x, float y, float r);
+
 // --- Bullets ------------------------------------------------------------------------------------------------
 
 static void fire(float x, float y, float a, uint8_t weapon, bool from_player) {
@@ -430,7 +439,7 @@ static void update_bullets(float dt) {
             }
             for(int k = 0; k < MAX_CARS && !hit; k++) {
                 Car* c = &G.cars[k];
-                if(!c->active || dist2(c->x, c->y, b->x, b->y) > CAR_RADIUS * CAR_RADIUS) continue;
+                if(!c->active || !car_near(c, b->x, b->y, CAR_RADIUS)) continue;
                 if(b->from_player && k == G.p.car) continue;
                 if(!b->from_player && c->tank && b->life > 1.8f) continue;
                 hit = true;
@@ -453,10 +462,37 @@ static void update_bullets(float dt) {
 static bool car_blocked(const Car* c, float x, float y, float a) {
     bool boat = car_is_boat(c);
     float ca = m_cos(a), sa = m_sin(a);
-    static const float L[4][2] = {{6, 3}, {6, -3}, {-6, 3}, {-6, -3}};
-    for(int k = 0; k < 4; k++) {
-        float px = x + ca * L[k][0] - sa * L[k][1], py = y + sa * L[k][0] + ca * L[k][1];
+    float hl = c->half_len > 1 ? c->half_len - 1 : 6, hw = c->bus ? 3.8f : 3;
+    // The four corners, and the middle of each long side for long vehicles.
+    float pts[6][2] = {{hl, hw}, {hl, -hw}, {-hl, hw}, {-hl, -hw}, {0, hw}, {0, -hw}};
+    int n = hl > 9 ? 6 : 4;
+    for(int k = 0; k < n; k++) {
+        float px = x + ca * pts[k][0] - sa * pts[k][1], py = y + sa * pts[k][0] + ca * pts[k][1];
         if(car_solid_tile(map_at(px, py), boat)) return true;
+    }
+    return false;
+}
+
+// Vehicles as circles for bumping and hitting: one for a car, a row of them for a bus.
+static int car_circles(const Car* c, float* cx, float* cy) {
+    if(!c->bus) {
+        cx[0] = c->x;
+        cy[0] = c->y;
+        return 1;
+    }
+    for(int k = 0; k < 3; k++) {
+        cx[k] = c->x + m_cos(c->a) * (k - 1) * 12;
+        cy[k] = c->y + m_sin(c->a) * (k - 1) * 12;
+    }
+    return 3;
+}
+
+// Is a point within r of a vehicle's body?
+static bool car_near(const Car* c, float x, float y, float r) {
+    float cx[3], cy[3];
+    int n = car_circles(c, cx, cy);
+    for(int k = 0; k < n; k++) {
+        if(dist2(cx[k], cy[k], x, y) < r * r) return true;
     }
     return false;
 }
@@ -465,6 +501,7 @@ static float car_top(const Car* c) {
     float top = gtf_car_models[c->model].top_speed * 18.0f; // half the speed it used to be
     if(c->police) top *= 1.1f;
     if(c->tank) top = 35;
+    if(c->bus) top *= 0.75f;
     if(c->health < 300) top *= 0.7f;
     return top;
 }
@@ -547,11 +584,14 @@ static float obstacle_ahead(int i, float look, bool* stopped_car) {
     for(int k = 0; k < MAX_CARS; k++) {
         const Car* o = &G.cars[k];
         if(k == i || !o->active) continue;
-        float rx = o->x - c->x, ry = o->y - c->y;
-        float along = rx * ca + ry * sa, side = -rx * sa + ry * ca;
-        if(along <= 0 || along >= best || m_abs(side) > 7.5f) continue;
-        best = along;
-        *stopped_car = m_abs(o->vx) + m_abs(o->vy) < 3;
+        // Where it is now, and where it'll be in a moment (a car crossing in front of us).
+        for(int when = 0; when < 2; when++) {
+            float rx = o->x + o->vx * 0.6f * when - c->x, ry = o->y + o->vy * 0.6f * when - c->y;
+            float along = rx * ca + ry * sa, side = -rx * sa + ry * ca;
+            if(along <= 0 || along >= best || m_abs(side) > 7.5f) continue;
+            best = along;
+            *stopped_car = when == 0 && m_abs(o->vx) + m_abs(o->vy) < 3;
+        }
     }
     for(int k = 0; k < MAX_PEDS; k++) {
         const Ped* p = &G.peds[k];
@@ -628,13 +668,44 @@ static void ai_drive(int i, float dt) {
         float t2 = (gap - STOP_GAP) * 1.2f;
         if(t2 < target) target = t2 < 0 ? 0 : t2;
     }
-    // Red light at the junction ahead: stop at its edge.
+    // The junction ahead: stop at its edge on red; where there are no lights, slow down and give
+    // way to anything already crossing.
     if(!frightened && junction(c->gx, c->gy) && !junction((int)(c->x / TILE), (int)(c->y / TILE))) {
-        int light = light_state(c->gx, c->gy, d);
         float edge = (DX[d] ? (c->gx + (DX[d] < 0)) * TILE - c->x : (c->gy + (DY[d] < 0)) * TILE - c->y) * (DX[d] + DY[d]);
-        if(light == LIGHT_RED || (light == LIGHT_AMBER && edge > speed * 0.8f)) {
+        bool stop = false;
+        if(junction_lights(c->gx, c->gy)) {
+            int light = light_state(c->gx, c->gy, d);
+            stop = light == LIGHT_RED || (light == LIGHT_AMBER && edge > speed * 0.8f);
+        } else {
+            float slow = 0.25f * top + edge * 0.4f;
+            if(slow < target) target = slow;
+            float jx = c->gx * TILE + TILE / 2.0f, jy = c->gy * TILE + TILE / 2.0f;
+            for(int k = 0; k < MAX_CARS && !stop; k++) {
+                const Car* o = &G.cars[k];
+                if(k == i || !o->active || m_abs(o->vx) + m_abs(o->vy) < 4) continue;
+                if(dist2(o->x, o->y, jx, jy) > 34 * 34) continue;
+                // Someone crossing our way (not just ahead of us going the same way).
+                float oa = m_atan2(o->vy, o->vx);
+                if(m_abs(m_wrap_angle(oa - c->a)) > 0.6f) stop = true;
+            }
+        }
+        if(stop) {
             float t2 = (edge - 6) * 1.1f;
             if(t2 < target) target = t2 < 0 ? 0 : t2;
+        }
+    }
+    // A zebra crossing ahead with someone on it or waiting by it: stop.
+    for(int ahead = 0; ahead < 2 && !frightened; ahead++) {
+        int zx = c->gx + DX[d] * ahead, zy = c->gy + DY[d] * ahead;
+        if(PROP_FEATURE(tile_props(zx, zy)) != FEAT_ZEBRA) continue;
+        float zcx = zx * TILE + TILE / 2.0f, zcy = zy * TILE + TILE / 2.0f;
+        for(int k = 0; k < MAX_PEDS; k++) {
+            const Ped* p = &G.peds[k];
+            if(!p->active || p->health <= 0 || dist2(p->x, p->y, zcx, zcy) > 30 * 30) continue;
+            float to = m_sqrt(dist2(c->x, c->y, zcx, zcy)) - TILE / 2.0f - 6;
+            float t2 = to * 1.1f;
+            if(t2 < target) target = t2 < 0 ? 0 : t2;
+            break;
         }
     }
     float throttle = m_clamp((target - speed) * 0.12f, -1, 1);
@@ -829,7 +900,19 @@ static void update_cars(float dt) {
         for(int j = i + 1; j < MAX_CARS; j++) {
             Car* b = &G.cars[j];
             if(!b->active) continue;
-            float dx = b->x - a->x, dy = b->y - a->y, d2 = dx * dx + dy * dy;
+            // The closest pair of body circles.
+            float ax[3], ay[3], bx[3], by[3], dx = 0, dy = 0, d2 = 1e18f;
+            int na = car_circles(a, ax, ay), nb = car_circles(b, bx, by);
+            for(int p = 0; p < na; p++) {
+                for(int q = 0; q < nb; q++) {
+                    float ex = bx[q] - ax[p], ey = by[q] - ay[p], e2 = ex * ex + ey * ey;
+                    if(e2 < d2) {
+                        d2 = e2;
+                        dx = ex;
+                        dy = ey;
+                    }
+                }
+            }
             if(d2 > (CAR_RADIUS * 2) * (CAR_RADIUS * 2) || d2 < 0.01f) continue;
             float d = m_sqrt(d2), push = (CAR_RADIUS * 2 - d) / 2;
             dx /= d;
@@ -885,9 +968,19 @@ static int may_enter(int tx, int ty, int d, bool on_road) {
     if(on_road) return 1; // already crossing: keep going
     for(int k = 0; k < 4; k++) {
         if((k & 1) == (d & 1)) continue; // the junction must be beside us, not ahead
-        if(!junction(tx + DX[k], ty + DY[k])) continue;
-        return light_state(tx + DX[k], ty + DY[k], d) == LIGHT_GREEN ? 1 : 2;
+        int jx = tx + DX[k], jy = ty + DY[k];
+        if(!junction(jx, jy)) continue;
+        if(junction_lights(jx, jy)) return light_state(jx, jy, d) == LIGHT_GREEN ? 1 : 2;
+        // No lights: look both ways and go when nothing's coming.
+        float cx = tx * TILE + TILE / 2.0f, cy = ty * TILE + TILE / 2.0f;
+        for(int i = 0; i < MAX_CARS; i++) {
+            const Car* c = &G.cars[i];
+            if(c->active && m_abs(c->vx) + m_abs(c->vy) > 4 && dist2(c->x, c->y, cx, cy) < 70 * 70) return 2;
+        }
+        return 1;
     }
+    // A zebra crossing: cars stop for you, so just go.
+    if(PROP_FEATURE(tile_props(tx, ty)) == FEAT_ZEBRA) return 1;
     return 0;
 }
 
@@ -956,7 +1049,7 @@ static void ped_dodge(Ped* p) {
     if(p->dodge > 0) return;
     for(int k = 0; k < MAX_CARS; k++) {
         const Car* c = &G.cars[k];
-        if(!c->active || dist2(c->x, c->y, p->x, p->y) > 34 * 34) continue;
+        if(!c->active || dist2(c->x, c->y, p->x, p->y) > 50 * 50) continue;
         float speed = m_sqrt(c->vx * c->vx + c->vy * c->vy);
         if(speed < 8) continue;
         float hx = c->vx / speed, hy = c->vy / speed;
@@ -1042,7 +1135,7 @@ static void update_peds(float dt) {
         // Run over by a car?
         for(int k = 0; k < MAX_CARS; k++) {
             Car* c = &G.cars[k];
-            if(!c->active || dist2(c->x, c->y, p->x, p->y) > 8 * 8) continue;
+            if(!c->active || !car_near(c, p->x, p->y, 8)) continue;
             float sp = m_sqrt(c->vx * c->vx + c->vy * c->vy);
             if(sp > 18) {
                 kill_ped(p, k == G.p.car);
@@ -1091,7 +1184,12 @@ static int nearest_car(float range) {
     for(int i = 0; i < MAX_CARS; i++) {
         Car* c = &G.cars[i];
         if(!c->active || c->health <= 0) continue;
-        float d = dist2(c->x, c->y, G.p.x, G.p.y);
+        float cx[3], cy[3], d = 1e18f;
+        int n = car_circles(c, cx, cy);
+        for(int k = 0; k < n; k++) {
+            float e = dist2(cx[k], cy[k], G.p.x, G.p.y);
+            if(e < d) d = e;
+        }
         if(d < best_d) {
             best_d = d;
             best = i;

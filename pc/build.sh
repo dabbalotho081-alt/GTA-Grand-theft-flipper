@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 ZIG=${ZIG:-zig}
-SRC="src/core.c src/gfx.c src/world.c src/story.c src/audio.c src/hud.c src/game.c src/mesh.c src/city.c src/models.c src/render3d.c src/shaders.c src/nav.c ../gtf_map_data.c ../gtf_cars.c build/assets.c"
+SRC="src/core.c src/gfx.c src/world.c src/story.c src/audio.c src/hud.c src/game.c src/mesh.c src/city.c src/models.c src/render3d.c src/shaders.c src/nav.c src/inflate.c ../gtf_map_data.c ../gtf_cars.c build/assets.c"
 FLAGS="-O2 -Isrc -std=c11 -Wall -Wno-unused-function"
 
 mkdir -p build

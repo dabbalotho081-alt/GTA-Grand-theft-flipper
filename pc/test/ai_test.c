@@ -12,9 +12,22 @@ int main(void) {
     world_reset(x, y);
     G.state = S_PLAY;
     int samples = 0, cars_sum = 0, waiting_red = 0, moving = 0, on_crossing = 0, peds_sum = 0, ran_red = 0;
+    int16_t was[MAX_PEDS] = {0};
+    int16_t carh[MAX_CARS] = {0};
     for(int f = 0; f < 60 * 120; f++) {
         G.p.health = 100;
+        for(int i = 0; i < MAX_PEDS; i++) was[i] = G.peds[i].active ? G.peds[i].health : 0;
+        for(int i = 0; i < MAX_CARS; i++) carh[i] = G.cars[i].active ? G.cars[i].health : 0;
         game_frame(1 / 60.0f, 0);
+        for(int i = 0; i < MAX_CARS; i++) if(G.cars[i].active && carh[i] > 0 && G.cars[i].health < carh[i]) {
+            Car* c = &G.cars[i];
+            printf("  t=%.1f car %d damaged %d->%d speed %.0f driver %d overtake %.1f think %.1f tile %d\n", f / 60.0f, i, carh[i], c->health, m_abs(c->vx) + m_abs(c->vy), c->driver, c->overtake, c->think, map_tile((int)(c->x / TILE), (int)(c->y / TILE)));
+        }
+        for(int i = 0; i < MAX_PEDS; i++) if(G.peds[i].active && was[i] > 0 && G.peds[i].health <= 0) {
+            Ped* p = &G.peds[i];
+            printf("  t=%.1f ped killed state %d wait %.1f dodge %.1f tile %d feature %d\n", f / 60.0f, p->state, p->wait, p->dodge, map_tile((int)(p->x / TILE), (int)(p->y / TILE)), PROP_FEATURE(tile_props((int)(p->x / TILE), (int)(p->y / TILE))));
+            for(int k = 0; k < MAX_CARS; k++) { Car* c = &G.cars[k]; if(c->active && (c->x-p->x)*(c->x-p->x)+(c->y-p->y)*(c->y-p->y) < 15*15) printf("    car %d speed %.0f driver %d overtake %.1f think %.1f stuck %.1f\n", k, m_abs(c->vx)+m_abs(c->vy), c->driver, c->overtake, c->think, c->stuck); }
+        }
         if(f % 30) continue;
         samples++;
         for(int i = 0; i < MAX_CARS; i++) {

@@ -312,7 +312,7 @@ static void build_signals(void) {
     const int R = 24;
     for(int ty = cy - R; ty <= cy + R; ty++) {
         for(int tx = cx - R; tx <= cx + R; tx++) {
-            if(!junction(tx, ty)) continue;
+            if(!junction(tx, ty) || !junction_lights(tx, ty)) continue;
             for(int k = 0; k < 4; k++) {
                 int nx = tx + DX[k], ny = ty + DY[k];
                 uint8_t nt = map_tile(nx, ny);

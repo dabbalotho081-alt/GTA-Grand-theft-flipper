@@ -73,6 +73,43 @@ int main(int argc, char** argv) {
     if(!gl_load(load, log_msg)) return 1;
     gl_offscreen(W, H);
     game_init(1234);
+    if(argc > 1 && argv[1][0] == 'c') {
+        // Photos of different kinds of Berlin from the helicopter camera.
+        const char* places[] = {"Kottbusser Tor", "Prenzlauer Berg", "Potsdamer Platz", "Marzahn", "Berliner Dom", "Rotes Rathaus",
+                                "Oberbaumbruecke", "Hauptbahnhof", "Olympiastadion", "Alexanderplatz"};
+        G.photo = true;
+        for(int k = 0; k < 10; k++) {
+            float x, y;
+            place_xy(places[k], &x, &y);
+            G.cam_x = x;
+            G.cam_y = y;
+            world_reset(x, y);
+            G.p.x = G.p.y = -5000;
+            G.state = S_TITLE;
+            G.time = 40 + k * 7;
+            run(1.0f, 0);
+            char name[64]; snprintf(name, sizeof name, "c%02d_%s", k, places[k]); for(char* c = name; *c; c++) if(*c == ' ') *c = '_';
+            shot(name);
+        }
+        return 0;
+    }
+    if(argc > 1 && argv[1][0] == 's') {
+        // Street level, on foot, with the city going about its business.
+        const char* places[] = {"Kottbusser Tor", "Hermannplatz", "Rosenthaler Platz", "Kurfuerstendamm", "Alexanderplatz", "Warschauer Strasse"};
+        tap(KEY_ENTER); tap(KEY_DOWN); tap(KEY_DOWN); tap(KEY_ENTER); run(0.5f, 0);
+        for(int k = 0; k < 6; k++) {
+            float x, y;
+            place_xy(places[k], &x, &y);
+            world_reset(x, y);
+            G.state = S_PLAY;
+            render3d_set_hour(k == 5 ? 20.5f : 15.5f + k);
+            G.p.a = k * 1.3f;
+            run(6, 0);
+            char name[64]; snprintf(name, sizeof name, "s%d_%s", k, places[k]); for(char* c = name; *c; c++) if(*c == ' ') *c = '_';
+            shot(name);
+        }
+        return 0;
+    }
     if(argc > 1) {
         // Just the map: drive a little, open it, then scroll away from yourself.
         tap(KEY_ENTER); tap(KEY_DOWN); tap(KEY_DOWN); tap(KEY_ENTER); run(0.5f, 0);
