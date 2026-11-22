@@ -53,6 +53,15 @@ typedef ptrdiff_t GLsizeiptr, GLintptr;
 #define GL_DEPTH_ATTACHMENT 0x8D00
 #define GL_DEPTH_COMPONENT24 0x81A6
 #define GL_MULTISAMPLE 0x809D
+#define GL_DEPTH_COMPONENT 0x1902
+#define GL_UNSIGNED_INT 0x1405
+#define GL_TEXTURE_COMPARE_MODE 0x884C
+#define GL_TEXTURE_COMPARE_FUNC 0x884D
+#define GL_COMPARE_REF_TO_TEXTURE 0x884E
+#define GL_POLYGON_OFFSET_FILL 0x8037
+#define GL_NONE 0
+#define GL_TEXTURE1 0x84C1
+#define SHADOW_SIZE 2048
 
 #define FUNCS(X)                                                                                             \
     X(void, Viewport, (GLint, GLint, GLsizei, GLsizei))                                                      \
@@ -100,7 +109,11 @@ typedef ptrdiff_t GLsizeiptr, GLintptr;
     X(void, FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint))                                       \
     X(void, GenRenderbuffers, (GLsizei, GLuint*))                                                            \
     X(void, BindRenderbuffer, (GLenum, GLuint))                                                              \
-    X(void, RenderbufferStorage, (GLenum, GLenum, GLsizei, GLsizei))
+    X(void, RenderbufferStorage, (GLenum, GLenum, GLsizei, GLsizei))                                         \
+    X(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint))                                   \
+    X(void, PolygonOffset, (GLfloat, GLfloat))                                                               \
+    X(void, DrawBuffer, (GLenum))                                                                            \
+    X(void, ReadBuffer, (GLenum))
 
 #define DECLARE(ret, name, args) static ret(GLAPI* gl##name) args;
 FUNCS(DECLARE)
@@ -131,8 +144,9 @@ typedef struct {
 } Mesh;
 
 static Mesh meshes[MAX_MESHES];
-static GLuint prog_world, prog_sky, prog_ui, empty_vao, ui_tex;
-static GLint u_vp, u_model, u_tint, u_frame, u_sky_frame, u_sky_inv, u_ui_tex;
+static GLuint prog_world, prog_sky, prog_ui, prog_shadow, empty_vao, ui_tex, shadow_tex, shadow_fbo;
+static GLint u_vp, u_model, u_tint, u_frame, u_sky_frame, u_sky_inv, u_ui_tex, u_light, u_shadow, u_sh_vp, u_sh_model;
+static bool in_shadow;
 static int view_w = 1280, view_h = 720, ui_w, ui_h;
 static GLuint offscreen_fbo;
 bool gl_failed;
@@ -182,8 +196,14 @@ static GLuint program(const char* vs, const char* fs) {
     return p;
 }
 
-void gpu_init(const char* wvs, const char* wfs, const char* svs, const char* sfs, const char* uvs, const char* ufs) {
+void gpu_init(const char* wvs, const char* wfs, const char* svs, const char* sfs, const char* uvs, const char* ufs, const char* hvs,
+              const char* hfs) {
+    prog_shadow = program(hvs, hfs);
+    u_sh_vp = glGetUniformLocation(prog_shadow, "uVP");
+    u_sh_model = glGetUniformLocation(prog_shadow, "uModel");
     prog_world = program(wvs, wfs);
+    u_light = glGetUniformLocation(prog_world, "uLightVP");
+    u_shadow = glGetUniformLocation(prog_world, "uShadow");
     prog_sky = program(svs, sfs);
     prog_ui = program(uvs, ufs);
     u_vp = glGetUniformLocation(prog_world, "uVP");
@@ -195,6 +215,42 @@ void gpu_init(const char* wvs, const char* wfs, const char* svs, const char* sfs
     u_ui_tex = glGetUniformLocation(prog_ui, "uTex");
     glGenVertexArrays(1, &empty_vao);
     glGenTextures(1, &ui_tex);
+    // The shadow map: a depth texture the world shader compares against.
+    glGenTextures(1, &shadow_tex);
+    glBindTexture(GL_TEXTURE_2D, shadow_tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SHADOW_SIZE, SHADOW_SIZE, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    glGenFramebuffers(1, &shadow_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadow_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadow_tex, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void gpu_shadow_begin(const float* light_vp) {
+    glBindFramebuffer(GL_FRAMEBUFFER, shadow_fbo);
+    glViewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+    glDepthMask(1);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDisable(GL_BLEND);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(2.0f, 4.0f);
+    glUseProgram(prog_shadow);
+    glUniformMatrix4fv(u_sh_vp, 1, 0, light_vp);
+    in_shadow = true;
+}
+
+void gpu_shadow_end(void) {
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    in_shadow = false;
 }
 
 int gpu_mesh(int id, const float* verts, int count) {
@@ -234,7 +290,7 @@ void gpu_mesh_free(int id) {
     meshes[id].used = false;
 }
 
-void gpu_begin(const float* frame, const float* vp, const float* inv_vp) {
+void gpu_begin(const float* frame, const float* vp, const float* inv_vp, const float* light_vp) {
     glBindFramebuffer(GL_FRAMEBUFFER, offscreen_fbo);
     glViewport(0, 0, view_w, view_h);
     glClearColor(0, 0, 0, 1);
@@ -255,10 +311,22 @@ void gpu_begin(const float* frame, const float* vp, const float* inv_vp) {
     glUseProgram(prog_world);
     glUniform4fv(u_frame, FRAME_VEC4S, frame);
     glUniformMatrix4fv(u_vp, 1, 0, vp);
+    glUniformMatrix4fv(u_light, 1, 0, light_vp);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, shadow_tex);
+    glUniform1i(u_shadow, 1);
+    glActiveTexture(GL_TEXTURE0);
 }
 
 void gpu_draw(int id, const float* model, const float* tint, int mode) {
     if(id < 0 || id >= MAX_MESHES || !meshes[id].used || !meshes[id].count) return;
+    if(in_shadow) {
+        if(mode != DRAW_OPAQUE) return;
+        glUniformMatrix4fv(u_sh_model, 1, 0, model);
+        glBindVertexArray(meshes[id].vao);
+        glDrawArrays(GL_TRIANGLES, 0, meshes[id].count);
+        return;
+    }
     if(mode == DRAW_OPAQUE) {
         glDisable(GL_BLEND);
         glDepthMask(1);

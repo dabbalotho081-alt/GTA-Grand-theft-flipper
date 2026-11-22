@@ -20,12 +20,15 @@ enum { DRAW_OPAQUE, DRAW_BLEND, DRAW_ADD };
 
 // Shader sources have no #version line: each platform adds its own.
 GPU_IMPORT("gpu_init") void gpu_init(const char* world_vs, const char* world_fs, const char* sky_vs, const char* sky_fs,
-                                     const char* ui_vs, const char* ui_fs);
+                                     const char* ui_vs, const char* ui_fs, const char* shadow_vs, const char* shadow_fs);
 // Creates (id < 0) or replaces a mesh of triangles; returns its id.
 GPU_IMPORT("gpu_mesh") int gpu_mesh(int id, const float* verts, int count);
 GPU_IMPORT("gpu_mesh_free") void gpu_mesh_free(int id);
-// Clears, draws the sky. frame: FRAME_VEC4S vec4s; vp and inv_vp: column-major 4x4.
-GPU_IMPORT("gpu_begin") void gpu_begin(const float* frame, const float* vp, const float* inv_vp);
+// The sun's shadow map: draws between these two go into it (opaque ones only).
+GPU_IMPORT("gpu_shadow_begin") void gpu_shadow_begin(const float* light_vp);
+GPU_IMPORT("gpu_shadow_end") void gpu_shadow_end(void);
+// Clears, draws the sky. frame: FRAME_VEC4S vec4s; vp, inv_vp and light_vp: column-major 4x4.
+GPU_IMPORT("gpu_begin") void gpu_begin(const float* frame, const float* vp, const float* inv_vp, const float* light_vp);
 GPU_IMPORT("gpu_draw") void gpu_draw(int id, const float* model, const float* tint, int mode);
 // Draws the HUD (premultiplied RGBA, w x h) over everything and finishes the frame.
 GPU_IMPORT("gpu_end") void gpu_end(const uint32_t* ui, int w, int h);

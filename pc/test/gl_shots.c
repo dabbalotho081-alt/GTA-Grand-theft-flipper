@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../src/game.h"
+#include "../src/render3d.h"
 #include "../platform/gl.h"
 
 #define W 1280
@@ -24,53 +25,77 @@ static void shot(const char* name) {
     for(int y = H - 1; y >= 0; y--)
         for(int x = 0; x < W; x++) fwrite(px + (y * W + x) * 4, 1, 3, f);
     fclose(f);
+    printf("%s\n", name);
+    fflush(stdout);
 }
-static int16_t ab[800];
+static int16_t ab[1600];
 static void run(float secs, uint32_t keys) {
-    for(int i = 0; i < (int)(secs * 30); i++) { game_frame(1 / 30.0f, keys); game_audio(ab, 1600 / 2, 48000); }
+    for(int i = 0; i < (int)(secs * 20); i++) { game_frame(1 / 20.0f, keys); game_audio(ab, 2400, 48000); }
 }
-static void tap(uint32_t k) { run(1 / 30.0f, k); run(2 / 30.0f, 0); }
+static void tap(uint32_t k) { run(1 / 20.0f, k); run(2 / 20.0f, 0); }
+
+// A long straight stretch of road near a place, and its direction.
+static void road_near(const char* place, float* x, float* y, float* a) {
+    float px, py; place_xy(place, &px, &py);
+    int best = 0;
+    for(int r = 0; r < 40 && !best; r++)
+        for(int dy = -r; dy <= r && !best; dy++)
+            for(int dx = -r; dx <= r && !best; dx++) {
+                int tx = (int)px / TILE + dx, ty = (int)py / TILE + dy;
+                if(map_tile(tx, ty) != T_ROAD) continue;
+                int run_e = 0; while(run_e < 30 && map_tile(tx + run_e, ty) == T_ROAD) run_e++;
+                int run_s = 0; while(run_s < 30 && map_tile(tx, ty + run_s) == T_ROAD) run_s++;
+                if(run_e >= 25) { *x = tx * TILE + 8; *y = ty * TILE + 8; *a = 0; best = 1; }
+                else if(run_s >= 25) { *x = tx * TILE + 8; *y = ty * TILE + 8; *a = PI / 2; best = 1; }
+            }
+}
+
+static void drive_shot(const char* place, float hour, const char* name, uint32_t keys, float secs) {
+    float x = 0, y = 0, a = 0;
+    road_near(place, &x, &y, &a);
+    if(G.p.car >= 0) { G.cars[G.p.car].active = false; G.p.car = -1; }
+    int c = car_spawn(GTF_MODEL_AUTOBAHN_S, x, y, a, DRIVER_NONE);
+    G.p.x = x + 4; G.p.y = y + 4;
+    tap(KEY_ENTER);
+    render3d_set_hour(hour);
+    run(secs, keys);
+    shot(name);
+}
 
 int main(int argc, char** argv) {
     PFNEGLGETPLATFORMDISPLAYEXTPROC gpd = (void*)eglGetProcAddress("eglGetPlatformDisplayEXT");
     EGLDisplay d = gpd(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
     if(!eglInitialize(d, NULL, NULL)) { puts("no egl"); return 1; }
     eglBindAPI(EGL_OPENGL_API);
-    EGLint cfg_attr[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE};
-    EGLConfig cfg; EGLint n;
-    eglChooseConfig(d, cfg_attr, &cfg, 1, &n);
     EGLint ctx_attr[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 3, EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE};
-    EGLContext ctx = eglCreateContext(d, n ? cfg : NULL, EGL_NO_CONTEXT, ctx_attr);
+    EGLContext ctx = eglCreateContext(d, NULL, EGL_NO_CONTEXT, ctx_attr);
     if(!ctx || !eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx)) { puts("no context"); return 1; }
     if(!gl_load(load, log_msg)) return 1;
     gl_offscreen(W, H);
     game_init(1234);
-    const char* only = argc > 1 ? argv[1] : "";
     run(2, 0); shot("g01_title");
     if(gl_failed) { puts("shader errors"); return 1; }
-    tap(KEY_ENTER); run(0.5f, 0); shot("g02_menu");
-    tap(KEY_DOWN); tap(KEY_DOWN); tap(KEY_ENTER); run(1.5f, 0); shot("g03_free_foot");
-    // Get in the nearest car and drive.
-    float best = 1e9; int bc = -1;
-    for(int i = 0; i < MAX_CARS; i++) if(G.cars[i].active && !car_is_boat(&G.cars[i])) { float dx = G.cars[i].x - G.p.x, dy = G.cars[i].y - G.p.y; if(dx*dx+dy*dy < best) { best = dx*dx+dy*dy; bc = i; } }
-    if(bc >= 0) { G.p.x = G.cars[bc].x + 6; G.p.y = G.cars[bc].y; tap(KEY_ENTER); }
-    run(2.5f, KEY_UP); shot("g04_drive");
-    run(1.0f, KEY_UP | KEY_LEFT); shot("g05_turn");
-    set_wanted(3); run(4, KEY_UP); shot("g06_police");
+    tap(KEY_ENTER); tap(KEY_DOWN); tap(KEY_DOWN); tap(KEY_ENTER); run(1, 0);
+    render3d_set_hour(13); run(1, KEY_UP); shot("g02_foot_noon");
+    drive_shot("Unter den Linden", 17.3f, "g03_drive_golden", KEY_UP, 2.5f);
+    drive_shot("Alexanderplatz", 12.5f, "g04_drive_noon", KEY_UP, 2.5f);
+    set_wanted(3);
+    drive_shot("Kottbusser Tor", 18.2f, "g05_chase_sunset", KEY_UP, 4);
     set_wanted(0);
-    // Landmarks.
-    const char* places[] = {"Brandenburger Tor", "Fernsehturm", "Siegessaeule", "Oberbaumbruecke"};
-    for(int k = 0; k < 4; k++) {
+    drive_shot("Kurfuerstendamm", 21.5f, "g06_drive_night", KEY_UP, 2.5f);
+    drive_shot("Potsdamer Platz", 23.0f, "g07_night2", KEY_UP | KEY_RIGHT, 1.5f);
+    // Landmarks on foot.
+    const char* places[] = {"Brandenburger Tor", "Fernsehturm", "Siegessaeule"};
+    float dists[] = {110, 500, 150};
+    for(int k = 0; k < 3; k++) {
         float x, y; place_xy(places[k], &x, &y);
         if(G.p.car >= 0) { G.cars[G.p.car].active = false; G.p.car = -1; }
-        G.p.x = x - 120; G.p.y = y + 40; G.p.a = -0.3f;
+        G.p.x = x - dists[k]; G.p.y = y + 20; G.p.a = 0;
+        render3d_set_hour(16.8f);
         run(1.5f, 0);
-        char name[64]; snprintf(name, sizeof name, "g%02d_%s", 7 + k, places[k]); for(char* c = name; *c; c++) if(*c == ' ') *c = '_';
+        char name[64]; snprintf(name, sizeof name, "g%02d_%s", 8 + k, places[k]); for(char* c = name; *c; c++) if(*c == ' ') *c = '_';
         shot(name);
     }
-    // Night.
-    run(40, 0); shot("g11_later");
-    tap(KEY_MAP); run(0.3f, 0); shot("g12_map");
     printf("done, gl_failed=%d\n", gl_failed);
     return 0;
 }

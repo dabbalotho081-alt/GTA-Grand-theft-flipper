@@ -369,19 +369,20 @@ static void controls_screen(void) {
     blend_rect(0, 0, SW, SH, C_DARK, 225);
     text_center(&font_big, SW / 2, 14, "CONTROLS", C_PINK);
     static const char* const ROWS[][2] = {
-        {"Arrows / WASD", "Walk, or drive and steer"},
-        {"Shift", "Sprint on foot, handbrake in a car"},
-        {"Space / Ctrl", "Shoot or punch"},
+        {"W / Up", "Walk or accelerate"},
+        {"S / Down", "Step back, or brake and reverse"},
+        {"A D / Left Right / mouse", "Turn and steer (click in for the mouse)"},
+        {"Shift / right button", "Sprint, or handbrake to drift"},
+        {"Space / left button", "Shoot or punch: aims for you"},
         {"E / F / Enter", "Get in or out of a vehicle"},
         {"Q / Tab", "Next weapon"},
         {"R", "Next radio station (in a vehicle)"},
-        {"M", "City map"},
-        {"Esc / P", "Pause"},
-        {"", ""},
-        {"Stand at a $ shop with a gun", "Rob the till"},
-        {"Drive into a P shop", "Respray: lose the cops for $100"},
+        {"M      Esc / P", "City map      Pause"},
+        {"Green ring + gun out", "Rob a Spaeti till"},
+        {"Pink ring, cops after you", "Respray: lose them for $100"},
         {"Star pickups", "Bribes: one star less"},
     };
+
     for(int i = 0; i < (int)(sizeof(ROWS) / sizeof(ROWS[0])); i++) {
         text_shadow(&font_bold, 60, 48 + i * 16, ROWS[i][0], C_GOLD);
         text_shadow(&font_small, 250, 49 + i * 16, ROWS[i][1], C_WHITE);

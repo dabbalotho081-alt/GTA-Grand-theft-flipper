@@ -2,7 +2,7 @@
 #include "render3d.h"
 #include "gfx.h"
 
-#define DRAW_DIST 1400.0f
+#define DRAW_DIST 1600.0f
 #define ENTITY_DIST 700.0f
 #define FOV 1.08f
 
@@ -13,7 +13,9 @@ static int fx_mesh = -1;
 static M4 vp;
 static V3 eye, look;
 static float cam_yaw, cam_dist = 26, last_time;
-static float hour = 18.4f; // golden hour to start with
+static float hour = 16.6f; // late afternoon: golden hour soon
+static V3 sun_dir;
+#define SHADOW_RANGE 420.0f
 static float frame[FRAME_VEC4S * 4];
 
 // --- Time of day ----------------------------------------------------------------------------------------------
@@ -23,12 +25,12 @@ typedef struct {
     float fog_density, exposure;
 } Light;
 
-static const Light DAY = {{0.72f, 0.82f, 0.95f}, {0.22f, 0.45f, 0.88f}, {3.1f, 2.9f, 2.6f}, {0.38f, 0.48f, 0.65f},
-                          {0.28f, 0.25f, 0.22f}, {1, 1, 1}, 1.0f / 1300, 1.0f};
+static const Light DAY = {{0.72f, 0.82f, 0.95f}, {0.22f, 0.45f, 0.88f}, {2.6f, 2.45f, 2.2f}, {0.38f, 0.48f, 0.65f},
+                          {0.28f, 0.25f, 0.22f}, {1, 1, 1}, 1.0f / 1900, 1.0f};
 static const Light SUNSET = {{1.05f, 0.52f, 0.28f}, {0.22f, 0.26f, 0.52f}, {2.9f, 1.55f, 0.75f}, {0.34f, 0.32f, 0.45f},
-                             {0.3f, 0.18f, 0.14f}, {1.0f, 0.95f, 0.95f}, 1.0f / 1000, 1.12f};
+                             {0.3f, 0.18f, 0.14f}, {1.0f, 0.95f, 0.95f}, 1.0f / 1500, 1.1f};
 static const Light NIGHT = {{0.07f, 0.09f, 0.16f}, {0.01f, 0.02f, 0.05f}, {0.22f, 0.27f, 0.42f}, {0.07f, 0.09f, 0.15f},
-                            {0.06f, 0.05f, 0.05f}, {1, 1, 1}, 1.0f / 900, 1.5f};
+                            {0.06f, 0.05f, 0.05f}, {1, 1, 1}, 1.0f / 1300, 1.5f};
 
 static V3 lerp3(V3 a, V3 b, float t) {
     return v_lerp(a, b, t);
@@ -72,8 +74,11 @@ static void sky_uniforms(void) {
     float night = 1 - dusk;
     V3 dir = sun;
     if(s < -0.05f) dir = v_norm(v3(-m_cos(ang), 0.6f, 0.3f)); // the moon
+    // Long shadows at sunset, but never lower than about 9 degrees so streets aren't all dark.
+    sun_dir = dir;
+    if(sun_dir.y < 0.16f) sun_dir = v_norm(v3(sun_dir.x, 0.16f, sun_dir.z));
     set4(0, eye.x, eye.y, eye.z, G.time);
-    set4(1, dir.x, dir.y, dir.z, night);
+    set4(1, sun_dir.x, sun_dir.y, sun_dir.z, night);
     set4(2, l.sun.x, l.sun.y, l.sun.z, l.fog_density);
     set4(3, l.sky_amb.x, l.sky_amb.y, l.sky_amb.z, l.exposure);
     set4(4, l.ground_amb.x, l.ground_amb.y, l.ground_amb.z, 0);
@@ -147,6 +152,10 @@ static void update_camera(float dt) {
     V3 want = v3(focus.x - dir.x * cam_dist, focus.y + height, focus.z - dir.z * cam_dist);
     eye = clear_view(focus, want);
     look = v3(focus.x + dir.x * 10, focus.y + 1.5f, focus.z + dir.z * 10);
+}
+
+void render3d_set_hour(float h) {
+    hour = h;
 }
 
 float render3d_yaw(void) {
@@ -274,34 +283,10 @@ static Col pants_of(const Ped* p) {
     return PANTS[(p->look >> 3) & 3];
 }
 
-void render3d_frame(void) {
-    if(!ready) {
-        gpu_init(SHADER_WORLD_VS, SHADER_WORLD_FS, SHADER_SKY_VS, SHADER_SKY_FS, SHADER_UI_VS, SHADER_UI_FS);
-        models_init();
-        ready = true;
-        last_time = G.time;
-    }
-    float dt = G.time - last_time;
-    if(dt < 0 || dt > 0.25f) dt = 0.016f;
-    last_time = G.time;
-    if(G.state == S_TITLE || G.state == S_MENU || G.state == S_BRIEF) hour = 19.1f;
-    else hour += dt / 50; // an hour every 50 seconds
-    if(hour >= 24) hour -= 24;
-
-    update_camera(dt);
-    float w = (float)gpu_width(), h = (float)gpu_height();
-    M4 proj = m_perspective(FOV, h > 0 ? w / h : 16.0f / 9, 1.5f, 3200);
-    M4 view = m_look_at(eye, look, v3(0, 1, 0));
-    vp = m_mul(proj, view);
-    M4 inv = m_inverse(vp);
-    sky_uniforms();
-    gpu_begin(frame, vp.m, inv.m);
-
-    V3 fwd = v_norm(v_sub(look, eye));
-    V3 right = v_norm(v_cross(fwd, v3(0, 1, 0))), up = v_cross(right, fwd);
-    city_draw(eye, fwd, DRAW_DIST);
-    draw_landmarks(eye);
-
+// Everything solid; drawn once from the sun for shadows and once from the camera.
+static void draw_scene(V3 view_pos, V3 fwd, float dist, bool attract) {
+    city_draw(view_pos, fwd, dist);
+    draw_landmarks(view_pos);
     for(int i = 0; i < MAX_CARS; i++) {
         const Car* c = &G.cars[i];
         if(!c->active || !near(c->x, c->y, ENTITY_DIST)) continue;
@@ -313,11 +298,52 @@ void render3d_frame(void) {
         if(!p->active || !near(p->x, p->y, ENTITY_DIST * 0.6f)) continue;
         draw_ped3d(p->x, ground_at(p->x, p->y), p->y, p->a, p->anim, shirt_of(p), pants_of(p), p->look, p->health <= 0, p->kind == PED_COP);
     }
-    bool attract = G.state == S_TITLE || G.state == S_MENU || G.state == S_BRIEF || G.state == S_END;
     if(!attract && G.p.car < 0) {
         draw_ped3d(G.p.x, ground_at(G.p.x, G.p.y), G.p.y, G.p.a, G.p.anim, col(0.95f, 0.72f, 0.12f), col(0.14f, 0.18f, 0.3f), 1, G.p.health <= 0, false);
     }
     if(G.heli.active) draw_heli3d(G.heli.x, 90, G.heli.y, G.heli.a, G.time * 25);
+}
+
+void render3d_frame(void) {
+    if(!ready) {
+        gpu_init(SHADER_WORLD_VS, SHADER_WORLD_FS, SHADER_SKY_VS, SHADER_SKY_FS, SHADER_UI_VS, SHADER_UI_FS, SHADER_SHADOW_VS, SHADER_SHADOW_FS);
+        models_init();
+        ready = true;
+        last_time = G.time;
+    }
+    float dt = G.time - last_time;
+    if(dt < 0 || dt > 0.25f) dt = 0.016f;
+    last_time = G.time;
+    bool attract = G.state == S_TITLE || G.state == S_MENU || G.state == S_BRIEF || G.state == S_END;
+    if(attract) hour = 17.4f;
+    else hour += dt / 50; // an hour every 50 seconds
+    if(hour >= 24) hour -= 24;
+
+    update_camera(dt);
+    float w = (float)gpu_width(), h = (float)gpu_height();
+    M4 proj = m_perspective(FOV, h > 0 ? w / h : 16.0f / 9, 1.5f, 3200);
+    M4 view = m_look_at(eye, look, v3(0, 1, 0));
+    vp = m_mul(proj, view);
+    M4 inv = m_inverse(vp);
+    sky_uniforms();
+    V3 fwd = v_norm(v_sub(look, eye));
+    V3 right = v_norm(v_cross(fwd, v3(0, 1, 0))), up = v_cross(right, fwd);
+
+    // The sun's view: an orthographic box around the point ahead of the camera, snapped to
+    // whole shadow-map texels so the edges don't crawl as you move.
+    V3 centre = v3(look.x + fwd.x * SHADOW_RANGE * 0.45f, 0, look.z + fwd.z * SHADOW_RANGE * 0.45f);
+    float texel = SHADOW_RANGE * 2 / 2048;
+    M4 lview = m_look_at(v_add(centre, v_scale(sun_dir, 800)), centre, v3(0, 1, 0));
+    float lx = lview.m[12], ly = lview.m[13];
+    lview.m[12] = (float)(long)(lx / texel) * texel;
+    lview.m[13] = (float)(long)(ly / texel) * texel;
+    M4 light_vp = m_mul(m_ortho(-SHADOW_RANGE, SHADOW_RANGE, -SHADOW_RANGE, SHADOW_RANGE, 1, 1700), lview);
+    gpu_shadow_begin(light_vp.m);
+    draw_scene(centre, v3(0, 0, 0), SHADOW_RANGE * 1.2f, attract);
+    gpu_shadow_end();
+
+    gpu_begin(frame, vp.m, inv.m, light_vp.m);
+    draw_scene(eye, fwd, DRAW_DIST, attract);
     for(int i = 0; i < MAX_PICKUPS; i++) {
         const Pickup* u = &G.pickups[i];
         if(!u->active || u->respawn > 0 || !near(u->x, u->y, 400)) continue;

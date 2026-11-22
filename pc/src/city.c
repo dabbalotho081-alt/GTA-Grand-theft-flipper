@@ -72,11 +72,11 @@ static Col ground_col(uint8_t t, int tx, int ty) {
     uint32_t h = hash_xy(tx, ty);
     switch(t) {
     case T_ROAD:
-        return col(0.30f, 0.30f, 0.32f);
+        return col(0.27f, 0.28f, 0.29f);
     case T_STREET:
-        return col(0.36f, 0.36f, 0.37f);
+        return col(0.33f, 0.34f, 0.34f);
     case T_FOOT:
-        return (h & 7) ? col(0.66f, 0.64f, 0.60f) : col(0.62f, 0.60f, 0.57f);
+        return (h & 7) ? col(0.58f, 0.57f, 0.54f) : col(0.54f, 0.53f, 0.50f);
     case T_PARK:
         return col(0.42f, 0.58f, 0.28f);
     case T_RUNWAY:

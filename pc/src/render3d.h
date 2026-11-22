@@ -25,6 +25,8 @@ extern const char* const SHADER_SKY_VS;
 extern const char* const SHADER_SKY_FS;
 extern const char* const SHADER_UI_VS;
 extern const char* const SHADER_UI_FS;
+extern const char* const SHADER_SHADOW_VS;
+extern const char* const SHADER_SHADOW_FS;
 
 typedef struct {
     float r, g, b, a;
@@ -76,3 +78,4 @@ void render3d_frame(void);
 // A map point at height h to HUD layout coordinates; false if it's behind the camera.
 bool render3d_project(float x, float y, float h, float* sx, float* sy);
 float render3d_yaw(void); // the camera's heading, for the radar
+void render3d_set_hour(float h); // tests

@@ -47,12 +47,15 @@ int main(void) {
             case 3: G.p.ammo[1] = 10; run(0.1f, 0); break;
             case 4: G.p.armor = 50; run(0.1f, 0); break;
             case 5: G.p.x = G.tx; G.p.y = G.ty; run(0.2f, 0);
+                G.p.x += 150; // step back from the blasts
                 for(int i = 0; i < MAX_PEDS; i++) if(G.peds[i].active && G.peds[i].kind == PED_TARGET && G.peds[i].health > 0) explode(G.peds[i].x, G.peds[i].y);
                 run(0.2f, 0); break;
             case 6: run(0.5f, 0); if(G.heli.active) explode(G.heli.x, G.heli.y); run(0.1f, 0); break;
             case 7: if(G.target_car >= 0) { car_damage(G.target_car, 99999); run(3.5f, 0); } break;
             case 8: if(G.target_car >= 0) put_in(G.target_car); else printf("  no target car\n"); break;
-            case 9: run(s->time + 1.0f, 0); break;
+            case 9: // a real player keeps moving and grabs health; the test just stays topped up
+                for(int t = 0; t < (int)(s->time + 1); t++) { G.p.health = 100; G.p.busted = 0; run(1.0f, 0); }
+                break;
             case 10: if(G.target_car >= 0) car_damage(G.target_car, 99999); run(0.2f, 0); break;
             case 11: G.robbed += s->value; run(0.1f, 0); break;
             }

@@ -1,27 +1,35 @@
 # GTF for PC: Grand Theft Flipper, Berlin
 
-A from-scratch PC version of GTF: a top-down crime game set in a real-scale Berlin, for
-**Windows** and the **web browser**. It uses the same city map (1664 × 1376 tiles, built from
-OpenStreetMap), the same 46 story missions and briefings, and the same seven radio stations as
-the Flipper Zero version. Everything else is new: colour graphics at 480 × 270 scaled up to fill
-the screen, 3D buildings, smooth car physics with drifting, traffic, crowds, police, a
-helicopter, a tank, boats and a real sound synth.
+A 3D open-world crime game set in a real-scale Berlin, for **Windows** and the **web browser**.
+It uses the same city map (1664 × 1376 tiles, built from OpenStreetMap), the same 46 story
+missions and briefings, and the same seven radio stations as the Flipper Zero version.
+
+You play from behind your character or car with a chase camera. The city is built in 3D from the
+map as you move: streets with markings, pavements and kerbs, parks, trees, street lamps, the Spree
+and the canals with quay walls, thousands of buildings with lit windows and shop fronts, and
+landmarks like the Fernsehturm, the Brandenburger Tor, the Siegessäule, the Funkturm, the
+Gedächtniskirche and the Reichstag dome. A day passes every 20 minutes, from golden hour through
+a starry night, with real-time sun shadows, fog and a filmic colour grade.
 
 ## Play
 
-- **Windows:** download `release/GTF.exe` and run it. There's nothing to install. Your progress
+- **Windows:** download `release/GTF.exe` and run it. There's nothing to install. It needs
+  graphics drivers with OpenGL 3.3, which any PC from the last ten years or so has. Your progress
   is saved in `%APPDATA%\GTF\save.dat`. Press F11 or Alt+Enter for fullscreen.
-- **Browser:** open `release/gtf.html` in Chrome, Edge, Firefox or Safari. It's one file and works
-  offline. Progress is saved in the browser. Double-click for fullscreen. On a phone or tablet
-  you get on-screen controls.
+- **Browser:** open `release/gtf.html` in Chrome, Edge, Firefox or Safari (it needs WebGL2). It's
+  one file and works offline. Progress is saved in the browser. Double-click for fullscreen. On a
+  phone or tablet you get on-screen controls.
 
 ## Controls
 
 | Key | On foot | In a vehicle |
 | --- | --- | --- |
-| Arrows / WASD | Walk | Accelerate, brake/reverse, steer |
-| Shift | Sprint | Handbrake (drift) |
-| Space / Ctrl | Shoot or punch | |
+| W / Up | Walk forward | Accelerate |
+| S / Down | Step back | Brake, reverse |
+| A D / Left Right | Turn | Steer |
+| Mouse (click into the game first) | Turn | |
+| Shift / right mouse button | Sprint | Handbrake (drift) |
+| Space / Ctrl / left mouse button | Shoot or punch (aims at whoever's in front of you) | |
 | E / F / Enter | Get in a vehicle | Get out |
 | Q / Tab | Next weapon | |
 | R | | Next radio station |
@@ -29,7 +37,8 @@ helicopter, a tank, boats and a real sound synth.
 | Esc / P | Pause | Pause |
 
 An Xbox-style controller works too: left stick or D-pad to move, triggers to drive, A shoot,
-X get in/out, B handbrake, Y weapon, RB radio, Start pause, Back map.
+X get in/out, B handbrake, Y weapon, RB radio, Start pause, Back map. Esc also lets go of the
+mouse.
 
 ## What's in the city
 
@@ -40,9 +49,9 @@ X get in/out, B handbrake, Y weapon, RB radio, Start pause, Back map.
 - **Free roam:** the whole of Berlin, from Spandau to Köpenick.
 - **Police:** one to five stars. Cop cars chase you and the officers get out. From two stars they
   shoot, and from four stars the helicopter comes. Stay out of sight for a while and the stars go
-  down. Bribe pickups (stars) take one off, and a Lack & Go respray (pink **P** signs) clears
+  down. Bribe pickups (stars) take one off, and a Lack & Go respray (drive onto a glowing pink ring) clears
   them for $100.
-- **Shops:** stand at a Späti (green **$** signs) with a gun out to rob the till.
+- **Shops:** stand on the glowing green ring outside a Späti with a gun out to rob the till.
 - **Pickups:** weapons (pistol, SMG, shotgun, rockets) at gun shops and around the city, health
   at hospitals, body armor at police stations.
 - **Vehicles:** 28 cars and bikes plus 3 boats tied up at the piers, each with its own speed and
@@ -53,7 +62,8 @@ X get in/out, B handbrake, Y weapon, RB radio, Start pause, Back map.
 ## Building
 
 The engine is plain C with no C library, so the same code builds natively and for
-WebAssembly. You need Python 3 and [Zig](https://ziglang.org) (`pip install ziglang` works):
+WebAssembly. It draws through a small GPU interface (`src/gpu.h`) that `platform/gl.c` provides
+with OpenGL 3.3 and `web/shell.html` with WebGL2; both use the same shaders (`src/shaders.c`). You need Python 3 and [Zig](https://ziglang.org) (`pip install ziglang` works):
 
 ```sh
 ./build.sh                                  # with zig on the PATH
@@ -63,28 +73,31 @@ ZIG="python3 -m ziglang" ./build.sh         # with Zig from pip
 That makes `build/GTF.exe` and `build/gtf.html`. The data files in `../files` are embedded
 into both by `tools/embed.py`.
 
-Tests run natively with gcc:
+Tests run natively with gcc on Linux:
 
 ```sh
 python3 tools/embed.py build/assets.c
 SRC="src/*.c build/assets.c ../gtf_map_data.c ../gtf_cars.c"
-gcc -O2 -Isrc test/sim.c $SRC -o test/sim -lm && ./test/sim            # screenshots in test/out
-gcc -O1 -fsanitize=address,undefined -Isrc test/missions.c $SRC -o test/missions -lm && ./test/missions
+# Every story mission, forced through step by step (no graphics):
+gcc -O1 -fsanitize=address,undefined -Isrc test/missions.c test/gpu_stub.c $SRC -o test/missions -lm && ./test/missions
+# Screenshots of the real renderer through Mesa (needs libegl-dev), in test/out:
+gcc -O2 -Isrc test/gl_shots.c platform/gl.c $SRC -o test/gl_shots -lEGL -lm && ./test/gl_shots
 ```
-
-`test/missions` force-plays every story mission to check that each one can be finished.
 
 | File | What it does |
 | --- | --- |
 | `src/core.c` | Maths, strings, loading the map |
-| `src/gfx.c` | Drawing: shapes, blending, text |
-| `src/render.c` | The city, buildings, vehicles, people and effects |
 | `src/world.c` | Player, driving, traffic, crowds, police, weapons, pickups, shops |
 | `src/story.c` | Missions and briefings |
 | `src/audio.c` | Radio synth and sound effects |
-| `src/hud.c` | HUD, radar, city map, menus |
 | `src/game.c` | Game states, menus, saving |
-| `platform/win32.c`, `platform/web.c`, `web/shell.html` | Windows and browser layers |
+| `src/city.c` | Building the 3D city from the map, chunk by chunk |
+| `src/models.c` | Cars, bikes, boats, the tank, the helicopter, people, landmarks |
+| `src/render3d.c` | Camera, time of day, shadows, effects, the frame |
+| `src/shaders.c` | The GLSL shaders |
+| `src/gfx.c`, `src/hud.c` | The HUD, radar, city map and menus (drawn as an overlay) |
+| `platform/win32.c`, `platform/gl.c` | Windows and OpenGL |
+| `platform/web.c`, `web/shell.html` | The browser and WebGL2 |
 
 ## Credits
 

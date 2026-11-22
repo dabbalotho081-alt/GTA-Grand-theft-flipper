@@ -26,7 +26,7 @@
     "  if (d.y < 0.0) c = mix(uF[6].rgb, uF[4].rgb * 0.5, clamp(-d.y * 4.0, 0.0, 1.0));\n"         \
     "  float s = max(dot(d, sun), 0.0);\n"                                                         \
     "  c += uF[2].rgb * (pow(s, 6.0) * 0.30 + pow(s, 48.0) * 0.6);\n"                              \
-    "  c += uF[2].rgb * smoothstep(0.9990, 0.9996, s) * (night > 0.5 ? 2.0 : 10.0);\n"             \
+    "  if (clouds) c += uF[2].rgb * smoothstep(0.9990, 0.9996, s) * (night > 0.5 ? 2.0 : 10.0);\n"             \
     "  if (clouds && d.y > 0.01) {\n"                                                              \
     "    vec2 p = d.xz / (d.y + 0.08) * 1.6 + vec2(uF[0].w * 0.01, 0.0);\n"                        \
     "    float cl = smoothstep(1.0 - uF[6].w, 1.15 - uF[6].w * 0.6, fbm(p));\n"                    \
@@ -46,7 +46,8 @@
     "  c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);\n" /* ACES fit */             \
     "  c = clamp(c, 0.0, 1.0);\n"                                                                  \
     "  float l = dot(c, vec3(0.299, 0.587, 0.114));\n"                                             \
-    "  c = mix(vec3(l), c, 1.18);\n" /* a bit more saturated */                                    \
+    "  c = clamp(mix(vec3(l), c, 1.32), 0.0, 1.0);\n" /* more saturated */                         \
+    "  c = c * c * (3.0 - 2.0 * c) * 0.25 + c * 0.75;\n" /* and a little more contrast */          \
     "  c = sqrt(max(c, 0.0));\n"                                                                   \
     "  return c;\n"                                                                                \
     "}\n"
@@ -74,6 +75,20 @@ const char* const SHADER_WORLD_VS =
 const char* const SHADER_WORLD_FS =
     COMMON
     "uniform vec4 uTint;\n"
+    "uniform mat4 uLightVP;\n"
+    "uniform highp sampler2DShadow uShadow;\n"
+    "float sunShadow(vec3 p, vec3 n) {\n"
+    "  vec4 l = uLightVP * vec4(p + n * 0.6, 1.0);\n"
+    "  vec3 q = l.xyz / l.w * 0.5 + 0.5;\n"
+    "  if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0 || q.z > 1.0) return 1.0;\n"
+    "  float s = 0.0, t = 1.0 / 2048.0;\n"
+    "  s += texture(uShadow, vec3(q.xy + vec2(-t, -t), q.z - 0.0015));\n"
+    "  s += texture(uShadow, vec3(q.xy + vec2( t, -t), q.z - 0.0015));\n"
+    "  s += texture(uShadow, vec3(q.xy + vec2(-t,  t), q.z - 0.0015));\n"
+    "  s += texture(uShadow, vec3(q.xy + vec2( t,  t), q.z - 0.0015));\n"
+    "  float edge = smoothstep(0.0, 0.08, min(min(q.x, q.y), min(1.0 - q.x, 1.0 - q.y)));\n"
+    "  return mix(1.0, s * 0.25, edge);\n"
+    "}\n"
     "in vec3 vPos;\n"
     "in vec3 vNor;\n"
     "in vec4 vCol;\n"
@@ -98,15 +113,15 @@ const char* const SHADER_WORLD_FS =
     "    vec2 g = t / vec2(7.0, 10.0);\n"
     "    vec2 f = fract(g), id = floor(g);\n"
     "    float bld = hash(floor(vPos.xz / 48.0));\n"
-    "    bool win = f.x > 0.2 && f.x < 0.8 && f.y > 0.28 && f.y < 0.82 && vPos.y > 4.0;\n"
-    "    if (vPos.y < 9.0 && vPos.y > 0.5 && f.x > 0.08 && f.x < 0.92) {\n" /* shop fronts */
-    "      base = vec3(0.04, 0.05, 0.06); refl = 0.35; spec = 1.0; gloss = 120.0;\n"
-    "      emis = vec3(1.0, 0.75, 0.45) * step(0.45, hash(id + 3.7)) * (0.15 + night * 1.2);\n"
+    "    bool win = f.x > 0.28 && f.x < 0.72 && f.y > 0.3 && f.y < 0.8 && vPos.y > 4.0;\n"
+    "    if (vPos.y < 8.0 && vPos.y > 1.2 && f.x > 0.12 && f.x < 0.88 && hash(vec2(id.x, 7.0) + bld) > 0.35) {\n" /* shop fronts */
+    "      base = vec3(0.03, 0.035, 0.045); refl = 0.15; spec = 0.8; gloss = 120.0;\n"
+    "      emis = mix(vec3(1.0, 0.7, 0.4), vec3(0.5, 0.8, 1.0), step(0.7, hash(id + 9.1))) * step(0.5, hash(id + 3.7)) * night * 0.55;\n"
     "    } else if (win) {\n"
-    "      float lit = step(0.5 + 0.2 * bld, hash(id + bld * 91.0));\n"
-    "      base = vec3(0.05, 0.06, 0.08); refl = 0.45; spec = 1.0; gloss = 160.0;\n"
+    "      float lit = step(0.62 + 0.2 * bld, hash(id + bld * 91.0)) * (0.5 + 0.5 * hash(id * 0.7 + 1.3));\n"
+    "      base = vec3(0.04, 0.05, 0.07); refl = 0.22; spec = 0.6; gloss = 160.0;\n"
     "      vec3 warm = mix(vec3(1.0, 0.72, 0.4), vec3(0.75, 0.85, 1.0), step(0.8, hash(id * 1.3)));\n"
-    "      emis = warm * lit * night * 1.3;\n"
+    "      emis = warm * lit * night * 0.75;\n"
     "    } else {\n"
     "      base *= 0.85 + 0.25 * noise(t * 0.35);\n"
     "      if (f.y < 0.06) base *= 0.8;\n" /* a line at each floor */
@@ -131,8 +146,8 @@ const char* const SHADER_WORLD_FS =
     "    float a = noise(p + vec2(tt * 0.3, tt * 0.2)), b = noise(p * 2.3 - vec2(tt * 0.25, -tt * 0.1));\n"
     "    n = normalize(vec3((a - 0.5) * 0.35 + (b - 0.5) * 0.2, 1.0, (b - 0.5) * 0.35));\n"
     "    vec3 r = reflect(-V, n);\n"
-    "    float fres = 0.08 + 0.92 * pow(1.0 - max(dot(n, V), 0.0), 4.0);\n"
-    "    vec3 deep = vec3(0.02, 0.06, 0.09);\n"
+    "    float fres = 0.04 + 0.6 * pow(1.0 - max(dot(n, V), 0.0), 5.0);\n"
+    "    vec3 deep = vec3(0.01, 0.05, 0.09);\n"
     "    vec3 c = mix(deep, skyColor(r, false), fres);\n"
     "    vec3 H = normalize(L + V);\n"
     "    c += uF[2].rgb * pow(max(dot(n, H), 0.0), 300.0) * 3.0;\n"
@@ -150,6 +165,7 @@ const char* const SHADER_WORLD_FS =
     "    return;\n"
     "  }\n"
     "  float ndl = max(dot(n, L), 0.0);\n"
+    "  if (ndl > 0.0) ndl *= sunShadow(vPos, n);\n"
     "  vec3 amb = mix(uF[4].rgb, uF[3].rgb, n.y * 0.5 + 0.5);\n"
     "  float ao = 1.0;\n"
     "  if (m == 1 || m == 11) ao = clamp(0.5 + vPos.y / 26.0, 0.5, 1.0);\n"
@@ -206,3 +222,13 @@ const char* const SHADER_UI_FS =
     "  float vig = smoothstep(0.35, 0.85, length(q * vec2(1.0, 0.8))) * 0.45;\n"
     "  oCol = vec4(u.rgb, u.a + (1.0 - u.a) * vig);\n"
     "}\n";
+
+// The shadow map only needs depth.
+const char* const SHADER_SHADOW_VS =
+    "layout(location = 0) in vec3 aPos;\n"
+    "uniform mat4 uVP;\n"
+    "uniform mat4 uModel;\n"
+    "void main() { gl_Position = uVP * uModel * vec4(aPos, 1.0); }\n";
+
+const char* const SHADER_SHADOW_FS =
+    "void main() {}\n";

@@ -70,6 +70,17 @@ static inline M4 m_perspective(float fovy, float aspect, float n, float f) {
     return r;
 }
 
+static inline M4 m_ortho(float l, float r, float b, float t, float n, float f) {
+    M4 m = m_identity();
+    m.m[0] = 2 / (r - l);
+    m.m[5] = 2 / (t - b);
+    m.m[10] = -2 / (f - n);
+    m.m[12] = -(r + l) / (r - l);
+    m.m[13] = -(t + b) / (t - b);
+    m.m[14] = -(f + n) / (f - n);
+    return m;
+}
+
 static inline M4 m_look_at(V3 eye, V3 at, V3 up) {
     V3 f = v_norm(v_sub(at, eye)), s = v_norm(v_cross(f, up)), u = v_cross(s, f);
     M4 r = m_identity();
