@@ -29,11 +29,11 @@
   #content{display:flex;flex-direction:column;align-items:center;text-align:center;
     transition:transform 3s ease;will-change:transform}
   #date{font-size:clamp(17px,4.8vw,28px);font-weight:600;color:var(--accent);letter-spacing:.01em}
-  #clock{font-size:120px;display:flex;white-space:nowrap;align-items:flex-start;justify-content:center;line-height:.9;margin:.12em 0 .05em}
-  #time{font-size:1em;font-weight:200;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
-  #ampm{font-size:.16em;font-weight:500;color:var(--dim);margin:.9em 0 0 .35em;letter-spacing:.05em}
+  #clock{font-size:120px;position:relative;white-space:nowrap;line-height:.9;margin:.12em 0 .05em;font-family:var(--clockFont);font-weight:var(--clockWeight)}
+  #time{display:inline-block;font-size:1em;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+  #ampm{position:absolute;left:100%;top:1em;font-size:.16em;font-family:-apple-system,system-ui,sans-serif;font-weight:500;color:var(--dim);margin-left:.4em;letter-spacing:.05em}
   #ampm:empty{display:none}
-  #progress{width:min(62vw,340px);height:3px;border-radius:3px;background:var(--faint);overflow:hidden;margin-top:6px}
+  #progress{width:min(62vw,340px);transition:width .3s;height:3px;border-radius:3px;background:var(--faint);overflow:hidden;margin-top:6px}
   #progress i{display:block;height:100%;width:0;background:var(--accent);transition:width 1s linear}
 
   /* weather */
@@ -91,6 +91,15 @@
   .dots{display:flex;gap:10px}
   .dots button{width:26px;height:26px;border-radius:50%;border:2px solid transparent}
   .dots button.on{border-color:#fff}
+  .row.col{flex-direction:column;align-items:stretch;gap:10px}
+  #fonts{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  #fonts::-webkit-scrollbar{display:none}
+  #fonts button{flex:none;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;gap:4px;
+    background:#2c2c2e;border:2px solid transparent;border-radius:12px;padding:8px 12px;color:#f2f2f2;min-width:86px}
+  #fonts button.on{border-color:var(--accent)}
+  #fonts .pv{font-size:26px;line-height:1.1}
+  #fonts .nm{font-size:12px;color:#8e8e93}
+  #sheet{max-height:92vh;overflow-y:auto}
   #done{width:100%;margin-top:14px;background:var(--accent);color:#000;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:600}
   body.night #done{background:#ff9f0a}
 </style>
@@ -126,6 +135,7 @@
   <div class="row"><label>Clock</label><div class="seg" id="fmt"><button data-v="12">12h</button><button data-v="24">24h</button></div></div>
   <div class="row"><label for="showSec">Show seconds bar</label><input type="checkbox" class="sw" id="showSec"></div>
   <div class="row"><label for="nightAuto">Red night mode (10 pm – 7 am)</label><input type="checkbox" class="sw" id="nightAuto"></div>
+  <div class="row col"><label>Clock font</label><div id="fonts"></div></div>
   <div class="row"><label>Accent</label><div class="dots" id="accents"></div></div>
   <button id="done">Done</button>
 </div>
@@ -139,11 +149,41 @@
   const DEF = {
     city:"", units: /^en-US|^en-LR|^my/.test(navigator.language||"en-US") ? "fahrenheit" : "celsius",
     fmt: /^en-US/.test(navigator.language||"en-US") ? "12" : "24",
-    showSec:true, nightAuto:false, accent:"#ff9f0a"
+    showSec:true, nightAuto:false, accent:"#ff9f0a", font:"system"
   };
   let S = {...DEF};
   try { Object.assign(S, JSON.parse(localStorage.getItem("aod.v2")||"{}")); } catch(e){}
   const save = () => { try{ localStorage.setItem("aod.v2", JSON.stringify(S)); }catch(e){} };
+
+  // clock fonts: built-in iPhone fonts + a few from Google Fonts (loaded only when picked)
+  const FONTS = [
+    {id:"system",  name:"Classic", css:'-apple-system,"SF Pro Display",system-ui,sans-serif', w:200},
+    {id:"rounded", name:"Rounded", css:'ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif', w:300},
+    {id:"serif",   name:"Serif",   css:'ui-serif,"New York",Georgia,serif', w:300},
+    {id:"mono",    name:"Mono",    css:'ui-monospace,"SF Mono",Menlo,monospace', w:200},
+    {id:"outfit",  name:"Outfit",  css:'"Outfit",sans-serif', w:100, g:"Outfit:wght@100"},
+    {id:"bebas",   name:"Bebas",   css:'"Bebas Neue",sans-serif', w:400, g:"Bebas+Neue"},
+    {id:"orbitron",name:"Orbitron",css:'"Orbitron",sans-serif', w:400, g:"Orbitron:wght@400"},
+    {id:"playfair",name:"Playfair",css:'"Playfair Display",serif', w:400, g:"Playfair+Display:wght@400"},
+    {id:"pixel",   name:"Pixel",   css:'"VT323",monospace', w:400, g:"VT323"},
+    {id:"grotesk", name:"Grotesk", css:'"Space Grotesk",sans-serif', w:300, g:"Space+Grotesk:wght@300"}
+  ];
+  function loadFont(f){
+    if (!f.g || document.getElementById("gf-"+f.id)) return;
+    const l = document.createElement("link"); l.id = "gf-"+f.id; l.rel = "stylesheet";
+    l.href = "https://fonts.googleapis.com/css2?family="+f.g+"&display=swap&text=0123456789:";
+    document.head.append(l);
+  }
+  function applyFont(){
+    const f = FONTS.find(x => x.id === S.font) || FONTS[0];
+    loadFont(f);
+    document.documentElement.style.setProperty("--clockFont", f.css);
+    document.documentElement.style.setProperty("--clockWeight", f.w);
+    lastKey = ""; fit();
+    if (document.fonts) document.fonts.load(f.w+" 100px "+f.css.split(",")[0]).then(()=>{ lastKey=""; fit(); }).catch(()=>{});
+    setTimeout(()=>{ lastKey=""; fit(); }, 1500);
+    document.querySelectorAll("#fonts button").forEach(b => b.classList.toggle("on", b.dataset.f === S.font));
+  }
 
   const ACCENTS = ["#ff9f0a","#0a84ff","#30d158","#bf5af2","#ff375f","#f2f2f2"];
 
@@ -174,9 +214,14 @@
     const key = vw+"x"+vh+":"+$("#time").textContent.length+$("#ampm").textContent;
     if (key === lastKey) return; lastKey = key;
     c.style.fontSize = "100px";
-    const w = c.scrollWidth, h = c.getBoundingClientRect().height;
+    const t = $("#time"), a = $("#ampm");
+    // reserve the AM/PM width on both sides so the digits stay centred
+    const w = t.getBoundingClientRect().width + 2 * (a.textContent ? a.getBoundingClientRect().width + 8 : 0);
+    const h = t.getBoundingClientRect().height;
     const maxW = (land ? 0.52 : 0.92) * vw, maxH = (land ? 0.55 : 0.34) * vh;
     c.style.fontSize = Math.max(48, Math.floor(100 * Math.min(maxW / w, maxH / h))) + "px";
+    // seconds bar: exactly the width of the digits, centred under them
+    $("#progress").style.width = Math.round(t.getBoundingClientRect().width) + "px";
   }
   addEventListener("resize", ()=>{ lastKey=""; fit(); });
   // align ticks to the start of each second
@@ -327,6 +372,19 @@
   ACCENTS.forEach(c => { const b = document.createElement("button"); b.dataset.c = c; b.style.background = c; b.setAttribute("aria-label","Accent "+c);
     b.addEventListener("click", ()=>{ S.accent = c; save(); applyAccent(); }); dots.append(b); });
   applyAccent();
+
+  const fontBox = $("#fonts");
+  FONTS.forEach(f => {
+    loadFont(f); // load all previews (digits only, tiny)
+    const b = document.createElement("button"); b.dataset.f = f.id;
+    b.innerHTML = '<span class="pv"></span><span class="nm"></span>';
+    b.querySelector(".pv").textContent = "12:34";
+    b.querySelector(".pv").style.fontFamily = f.css; b.querySelector(".pv").style.fontWeight = f.w;
+    b.querySelector(".nm").textContent = f.name;
+    b.addEventListener("click", ()=>{ S.font = f.id; save(); applyFont(); });
+    fontBox.append(b);
+  });
+  applyFont();
 
   function openSheet(){
     $("#city").value = S.city; $("#cityStatus").textContent = place && S.city ? "Showing: "+[place.name,place.admin1,place.country].filter(Boolean).join(", ") : "";
