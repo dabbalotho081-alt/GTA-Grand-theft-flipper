@@ -55,6 +55,10 @@
 
   /* dim + night */
   body.dim #face{opacity:.4}
+  /* clock-only: hide everything except the time */
+  body.solo #date, body.solo #progress, body.solo #wx, body.solo #hint, body.solo #ampm{display:none !important}
+  #fsNote{font-size:13px;color:#8e8e93;line-height:1.4}
+  #fsBtn{background:#2c2c2e;color:#f2f2f2;border:0;border-radius:9px;padding:8px 14px;font-size:14px;font-weight:600;flex:none}
   body.night{--accent:#ff3b30;--fg:#c9302c;--dim:#7a1f1c;--faint:#2a0d0c}
 
   /* landscape: clock left, weather right */
@@ -123,7 +127,7 @@
     </div>
   </div>
 </div>
-<div id="hint">Tap to dim · Long-press for settings</div>
+<div id="hint">Tap to dim · Double-tap: clock only · Hold: settings</div>
 
 <div id="scrim"></div>
 <div id="sheet" role="dialog" aria-label="Settings">
@@ -134,6 +138,9 @@
   <div class="row"><label>Temperature</label><div class="seg" id="units"><button data-v="fahrenheit">°F</button><button data-v="celsius">°C</button></div></div>
   <div class="row"><label>Clock</label><div class="seg" id="fmt"><button data-v="12">12h</button><button data-v="24">24h</button></div></div>
   <div class="row"><label for="showSec">Show seconds bar</label><input type="checkbox" class="sw" id="showSec"></div>
+  <div class="row"><label for="solo">Clock only (hide everything else)</label><input type="checkbox" class="sw" id="solo"></div>
+  <div class="row"><label>Full screen</label><button id="fsBtn">Go full screen</button></div>
+  <div id="fsNote"></div>
   <div class="row"><label for="nightAuto">Red night mode (10 pm – 7 am)</label><input type="checkbox" class="sw" id="nightAuto"></div>
   <div class="row col"><label>Clock font</label><div id="fonts"></div></div>
   <div class="row"><label>Accent</label><div class="dots" id="accents"></div></div>
@@ -149,7 +156,7 @@
   const DEF = {
     city:"", units: /^en-US|^en-LR|^my/.test(navigator.language||"en-US") ? "fahrenheit" : "celsius",
     fmt: /^en-US/.test(navigator.language||"en-US") ? "12" : "24",
-    showSec:true, nightAuto:false, accent:"#ff9f0a", font:"system"
+    showSec:true, nightAuto:false, solo:false, accent:"#ff9f0a", font:"system"
   };
   let S = {...DEF};
   try { Object.assign(S, JSON.parse(localStorage.getItem("aod.v2")||"{}")); } catch(e){}
@@ -197,6 +204,7 @@
     $("#date").textContent = d.toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"});
     $("#progress").style.display = S.showSec ? "" : "none";
     $("#progress i").style.width = (s/59*100) + "%";
+    document.body.classList.toggle("solo", S.solo);
     document.body.classList.toggle("night", S.nightAuto && (h>=22 || h<7));
     fit();
     if (s === 0) drift();
@@ -211,14 +219,15 @@
   function fit(){
     const c = $("#clock"), vw = innerWidth, vh = innerHeight;
     const land = vw > vh && vh <= 600;
-    const key = vw+"x"+vh+":"+$("#time").textContent.length+$("#ampm").textContent;
+    const solo = S.solo;
+    const key = solo+":"+vw+"x"+vh+":"+$("#time").textContent.length+$("#ampm").textContent;
     if (key === lastKey) return; lastKey = key;
     c.style.fontSize = "100px";
     const t = $("#time"), a = $("#ampm");
     // reserve the AM/PM width on both sides so the digits stay centred
-    const w = t.getBoundingClientRect().width + 2 * (a.textContent ? a.getBoundingClientRect().width + 8 : 0);
+    const w = t.getBoundingClientRect().width + 2 * (a.textContent && !solo ? a.getBoundingClientRect().width + 8 : 0);
     const h = t.getBoundingClientRect().height;
-    const maxW = (land ? 0.52 : 0.92) * vw, maxH = (land ? 0.55 : 0.34) * vh;
+    const maxW = (land && !solo ? 0.52 : 0.94) * vw, maxH = (solo ? (land ? 0.8 : 0.45) : (land ? 0.55 : 0.34)) * vh;
     c.style.fontSize = Math.max(48, Math.floor(100 * Math.min(maxW / w, maxH / h))) + "px";
     // seconds bar: exactly the width of the digits, centred under them
     $("#progress").style.width = Math.round(t.getBoundingClientRect().width) + "px";
@@ -348,6 +357,8 @@
     if (e.target.closest("#wx") && (!S.city || $("#wxNow").hidden)) { openSheet(); return; }
     document.body.classList.toggle("dim");
   });
+  // double-tap: switch clock-only on/off (the two single taps cancel each other's dim)
+  face.addEventListener("dblclick", e => { e.preventDefault(); S.solo = !S.solo; save(); $("#solo").checked = S.solo; tick(); });
   face.addEventListener("contextmenu", e => e.preventDefault());
 
   // show the hint briefly on load
@@ -363,7 +374,7 @@
     paint();
   }
   seg("#units","units"); seg("#fmt","fmt");
-  [["#showSec","showSec"],["#nightAuto","nightAuto"]].forEach(([id,k]) => {
+  [["#showSec","showSec"],["#nightAuto","nightAuto"],["#solo","solo"]].forEach(([id,k]) => {
     const el = $(id); el.checked = S[k]; el.addEventListener("change", ()=>{ S[k] = el.checked; save(); tick(); });
   });
   const dots = $("#accents");
@@ -386,7 +397,32 @@
   });
   applyFont();
 
+  /* ---------- full screen ---------- */
+  const root = document.documentElement;
+  const canFS = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  const isFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  function fsLabel(){
+    const b = $("#fsBtn");
+    if (standalone){ b.textContent = "On"; b.disabled = true;
+      $("#fsNote").textContent = "Running from your Home Screen, so Safari's bars are already hidden."; return; }
+    b.textContent = isFS() ? "Exit full screen" : "Go full screen";
+    $("#fsNote").textContent = canFS ? "" :
+      "iPhone Safari can't hide its bars from a web page. For true full screen: tap Share → Add to Home Screen, then open it from the new icon. This also turns on Clock only.";
+  }
+  $("#fsBtn").addEventListener("click", async () => {
+    if (!canFS){ S.solo = true; save(); $("#solo").checked = true; tick(); fsLabel(); return; }
+    try{
+      if (isFS()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else { await (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+             S.solo = true; save(); $("#solo").checked = true; tick(); closeSheet(); }
+    }catch(e){}
+    fsLabel();
+  });
+  ["fullscreenchange","webkitfullscreenchange"].forEach(ev => document.addEventListener(ev, ()=>{ lastKey=""; fit(); fsLabel(); }));
+
   function openSheet(){
+    fsLabel();
     $("#city").value = S.city; $("#cityStatus").textContent = place && S.city ? "Showing: "+[place.name,place.admin1,place.country].filter(Boolean).join(", ") : "";
     document.body.classList.add("open");
   }
