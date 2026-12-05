@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Clock">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<title>Always-On Display</title>
+<style>
+  :root { --fg:#e8e8e8; --dim:#8a8a8a; --accent:#ff9f0a; }
+  * { box-sizing:border-box; margin:0; }
+  html,body { height:100%; background:#000; color:var(--fg); overflow:hidden;
+    font-family:-apple-system,"SF Pro Display",system-ui,sans-serif; -webkit-user-select:none; user-select:none; }
+  body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #stage { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
+  #content { text-align:center; transition:transform 2s ease, opacity 1s; will-change:transform; }
+  #date { font-size:clamp(16px,4.6vw,26px); color:var(--accent); font-weight:600; letter-spacing:.02em; }
+  #time { font-size:clamp(96px,37vw,440px); font-weight:200; line-height:1; letter-spacing:-.03em;
+    font-variant-numeric:tabular-nums; margin:.08em 0; }
+  #sec { font-size:clamp(14px,3.8vw,22px); color:var(--dim); font-variant-numeric:tabular-nums; min-height:1.3em; }
+  #bar { margin-top:28px; height:3px; width:min(60vw,320px); background:#222; border-radius:2px; overflow:hidden; display:inline-block; }
+  #bar i { display:block; height:100%; width:0; background:var(--accent); }
+  #wx { margin-top:26px; cursor:pointer; }
+  #wx .big { font-size:clamp(28px,9vw,56px); font-weight:300; }
+  #wx .sub { font-size:clamp(14px,4vw,20px); color:var(--dim); margin-top:4px; }
+  #wxedit { display:none; margin-top:12px; }
+  #wxedit input { background:#111; color:var(--fg); border:1px solid #333; border-radius:8px; padding:9px 12px; font-size:16px; width:170px; text-align:center; margin-right:6px; }
+  #wxedit button { background:var(--accent); color:#000; border:0; border-radius:8px; padding:10px 16px; font-size:16px; font-weight:600; }
+  #hint { position:fixed; left:0; right:0; bottom:calc(env(safe-area-inset-bottom) + 14px); text-align:center;
+    font-size:12px; color:#555; transition:opacity 1s; }
+  body.dim #content { opacity:.45; }
+  body.dim #hint { opacity:0; }
+  @media (orientation:landscape){ #time { font-size:clamp(96px,48vh,440px);} }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="content">
+    <div id="date"></div>
+    <div id="time">--:--</div>
+    <div id="sec"></div>
+    <div id="bar"><i></i></div>
+    <div id="wx"><div class="big" id="wxt"></div><div class="sub" id="wxs"></div></div>
+    <div id="wxedit"><input id="ec" placeholder="City, e.g. Chicago" autocapitalize="words"><button id="es">Save</button></div>
+  </div>
+</div>
+<div id="hint">Tap: dim · Double-tap: 12/24h · Tap weather: change city</div>
+<script>
+(function(){
+  var $=function(s){return document.querySelector(s)};
+  var h24=false;
+  function get(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}
+  function set(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+  h24=get('aod24')==='1';
+
+  function pad(n){return n<10?'0'+n:''+n}
+  function tick(){
+    var d=new Date(), h=d.getHours(), m=d.getMinutes(), s=d.getSeconds();
+    $('#time').textContent=(h24?pad(h):String(h%12||12))+':'+pad(m);
+    $('#sec').textContent=pad(s)+' s'+(h24?'':' '+(h<12?'AM':'PM'));
+    $('#date').textContent=d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
+    $('#bar i').style.width=(s/60*100)+'%';
+    if(s===0) $('#content').style.transform='translate('+((Math.random()-.5)*40)+'px,'+((Math.random()-.5)*60)+'px)'; // anti burn-in
+  }
+  tick(); setInterval(tick,1000);
+
+  var last=0;
+  document.addEventListener('click',function(e){
+    if(e.target.closest('#wx,#wxedit')) return;
+    var now=Date.now();
+    if(now-last<350){ h24=!h24; set('aod24',h24?'1':'0'); tick(); last=0; return; }
+    last=now;
+    setTimeout(function(){ if(last&&Date.now()-last>=340){ document.body.classList.toggle('dim'); last=0; } },360);
+  });
+
+  function wake(){ if('wakeLock' in navigator) navigator.wakeLock.request('screen').catch(function(){}); }
+  document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') wake(); });
+  document.addEventListener('click',wake); wake();
+
+  // ---- live weather (Open-Meteo: free, no key) ----
+  var CODES={0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Fog',51:'Drizzle',53:'Drizzle',55:'Drizzle',56:'Freezing drizzle',57:'Freezing drizzle',61:'Rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',71:'Snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Showers',81:'Showers',82:'Heavy showers',85:'Snow showers',86:'Snow showers',95:'Thunderstorm',96:'Thunderstorm',99:'Thunderstorm'};
+  var units=/^en-US/.test(navigator.language||'en-US')?'fahrenheit':'celsius';
+  function show(t,s){ $('#wxt').textContent=t; $('#wxs').textContent=s; }
+  function J(u){ var c=new AbortController(); setTimeout(function(){c.abort()},10000); return fetch(u,{signal:c.signal}).then(function(r){ if(!r.ok) throw 0; return r.json(); }); }
+  var cache=null;
+  function weather(){
+    var city=get('wxCity');
+    if(!city){ show('Tap to set your city',''); return; }
+    var geo = (cache&&cache.city===city) ? Promise.resolve(cache.p)
+      : J('https://geocoding-api.open-meteo.com/v1/search?count=1&name='+encodeURIComponent(city)).then(function(g){
+          var p=g.results&&g.results[0]; if(!p) throw 'nf'; cache={city:city,p:p}; return p; });
+    geo.then(function(p){
+      return J('https://api.open-meteo.com/v1/forecast?latitude='+p.latitude+'&longitude='+p.longitude+
+        '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&temperature_unit='+units+'&timezone=auto')
+      .then(function(w){
+        var u=units==='fahrenheit'?'°F':'°C';
+        show(Math.round(w.current.temperature_2m)+'°  '+(CODES[w.current.weather_code]||''),
+             p.name+' · H '+Math.round(w.daily.temperature_2m_max[0])+'° L '+Math.round(w.daily.temperature_2m_min[0])+'° ('+u+')');
+      });
+    }).catch(function(err){
+      if(err==='nf') show('City not found','Tap to try again');
+      else if($('#wxt').textContent==='') show('Weather unavailable','Will retry');
+    });
+  }
+  $('#wx').addEventListener('click',function(){
+    var ed=$('#wxedit'); var open=ed.style.display==='block';
+    ed.style.display=open?'none':'block'; $('#ec').value=get('wxCity'); if(!open) $('#ec').focus();
+  });
+  $('#es').addEventListener('click',function(){
+    set('wxCity',$('#ec').value.trim()); $('#wxedit').style.display='none'; weather();
+  });
+  $('#ec').addEventListener('keydown',function(e){ if(e.key==='Enter') $('#es').click(); });
+  weather(); setInterval(weather,15*60*1000);
+})();
+</script>
+</body>
+</html>
