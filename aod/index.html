@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Clock">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<title>Always-On Display</title>
+<style>
+  :root{
+    --accent:#ff9f0a;
+    --fg:#f2f2f2;
+    --dim:#8e8e93;
+    --faint:#3a3a3c;
+    --sheet:#1c1c1e;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:#000;color:var(--fg);overflow:hidden;
+    font-family:-apple-system,"SF Pro Display","Helvetica Neue",system-ui,sans-serif;
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+
+  /* ---------- face ---------- */
+  #face{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    transition:opacity 1.2s ease}
+  #content{display:flex;flex-direction:column;align-items:center;text-align:center;
+    transition:transform 3s ease;will-change:transform}
+  #date{font-size:clamp(17px,4.8vw,28px);font-weight:600;color:var(--accent);letter-spacing:.01em}
+  #clock{font-size:120px;position:relative;white-space:nowrap;line-height:.9;margin:.12em 0 .05em;font-family:var(--clockFont);font-weight:var(--clockWeight)}
+  #time{display:inline-block;font-size:1em;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+  #ampm{position:absolute;left:100%;top:1em;font-size:.16em;font-family:-apple-system,system-ui,sans-serif;font-weight:500;color:var(--dim);margin-left:.4em;letter-spacing:.05em}
+  #ampm:empty{display:none}
+  #progress{width:min(62vw,340px);transition:width .3s;height:3px;border-radius:3px;background:var(--faint);overflow:hidden;margin-top:6px}
+  #progress i{display:block;height:100%;width:0;background:var(--accent);transition:width 1s linear}
+
+  /* weather */
+  #wx{margin-top:clamp(22px,5vh,44px);cursor:pointer;min-height:60px}
+  #wxNow{display:flex;align-items:center;justify-content:center;gap:12px}
+  #wxIcon{width:clamp(34px,10vw,58px);height:clamp(34px,10vw,58px);color:var(--fg)}
+  #wxTemp{font-size:clamp(36px,11vw,68px);font-weight:300;font-variant-numeric:tabular-nums}
+  #wxCond{white-space:nowrap;font-size:clamp(16px,4.4vw,24px);color:var(--fg);text-align:left;line-height:1.25}
+  #wxCond small{display:block;color:var(--dim);font-size:.78em}
+  #wxMsg{font-size:clamp(15px,4vw,20px);color:var(--dim)}
+  #hours{display:flex;justify-content:center;gap:clamp(14px,4.5vw,28px);margin-top:16px}
+  .hr{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:clamp(12px,3.3vw,15px);color:var(--dim);font-variant-numeric:tabular-nums}
+  .hr svg{width:20px;height:20px;color:var(--dim)}
+  .hr b{font-weight:500;color:var(--fg)}
+
+  #hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 12px);text-align:center;
+    font-size:12px;color:#48484a;transition:opacity 1.5s}
+  body.quiet #hint{opacity:0}
+
+  /* dim + night */
+  body.dim #face{opacity:.4}
+  /* clock-only: hide everything except the time */
+  body.solo #date, body.solo #progress, body.solo #wx, body.solo #hint, body.solo #ampm{display:none !important}
+  #fsNote{font-size:13px;color:#8e8e93;line-height:1.4}
+  #fsBtn{background:#2c2c2e;color:#f2f2f2;border:0;border-radius:9px;padding:8px 14px;font-size:14px;font-weight:600;flex:none}
+  body.night{--accent:#ff3b30;--fg:#c9302c;--dim:#7a1f1c;--faint:#2a0d0c}
+
+  /* landscape: clock left, weather right */
+  @media (orientation:landscape) and (max-height:600px){
+    #content{flex-direction:row;gap:6vw;align-items:center}
+    #left{display:flex;flex-direction:column;align-items:center}
+    #wx{margin-top:0;max-width:40vw}
+    #wxNow{flex-wrap:wrap;gap:4px 10px}
+    #wxCond{flex-basis:100%;text-align:center}
+    #hours{gap:clamp(10px,2.4vw,22px)}
+  }
+
+  /* ---------- settings sheet ---------- */
+  #scrim{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .25s}
+  #sheet{position:fixed;left:0;right:0;bottom:0;background:var(--sheet);border-radius:18px 18px 0 0;
+    padding:10px 20px calc(env(safe-area-inset-bottom) + 20px);transform:translateY(105%);transition:transform .3s ease;
+    max-width:560px;margin:0 auto;color:#f2f2f2;-webkit-user-select:auto;user-select:auto}
+  body.open #scrim{opacity:1;pointer-events:auto}
+  body.open #sheet{transform:none}
+  #sheet .grab{width:38px;height:5px;border-radius:3px;background:#48484a;margin:0 auto 14px}
+  #sheet h2{font-size:20px;font-weight:700;margin-bottom:14px}
+  .row{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid #2c2c2e;gap:12px;font-size:16px}
+  .row:first-of-type{border-top:0}
+  .row label{color:#f2f2f2}
+  #city{flex:1;min-width:0;background:#2c2c2e;color:#fff;border:0;border-radius:10px;padding:11px 12px;font-size:16px}
+  #cityStatus{font-size:13px;color:#8e8e93;min-height:18px;margin-top:-4px}
+  .seg{display:flex;background:#2c2c2e;border-radius:9px;padding:2px}
+  .seg button{border:0;background:transparent;color:#f2f2f2;font-size:14px;font-weight:600;padding:7px 14px;border-radius:7px}
+  .seg button.on{background:#636366}
+  .sw{appearance:none;-webkit-appearance:none;width:51px;height:31px;border-radius:16px;background:#39393d;position:relative;transition:background .2s;flex:none}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;transition:transform .2s}
+  .sw:checked{background:#30d158}
+  .sw:checked::after{transform:translateX(20px)}
+  .dots{display:flex;gap:10px}
+  .dots button{width:26px;height:26px;border-radius:50%;border:2px solid transparent}
+  .dots button.on{border-color:#fff}
+  .row.col{flex-direction:column;align-items:stretch;gap:10px}
+  #fonts{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  #fonts::-webkit-scrollbar{display:none}
+  #fonts button{flex:none;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;gap:4px;
+    background:#2c2c2e;border:2px solid transparent;border-radius:12px;padding:8px 12px;color:#f2f2f2;min-width:86px}
+  #fonts button.on{border-color:var(--accent)}
+  #fonts .pv{font-size:26px;line-height:1.1}
+  #fonts .nm{font-size:12px;color:#8e8e93}
+  #sheet{max-height:92vh;overflow-y:auto}
+  #done{width:100%;margin-top:14px;background:var(--accent);color:#000;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:600}
+  body.night #done{background:#ff9f0a}
+</style>
+</head>
+<body class="quiet">
+<div id="face">
+  <div id="content">
+    <div id="left">
+      <div id="date"></div>
+      <div id="clock"><span id="time">--:--</span><span id="ampm"></span></div>
+      <div id="progress"><i></i></div>
+    </div>
+    <div id="wx" aria-live="polite">
+      <div id="wxNow" hidden>
+        <svg id="wxIcon" viewBox="0 0 24 24"></svg>
+        <div id="wxTemp"></div>
+        <div id="wxCond"></div>
+      </div>
+      <div id="wxMsg">Tap here to set your city</div>
+      <div id="hours"></div>
+    </div>
+  </div>
+</div>
+<div id="hint">Tap to dim · Double-tap: clock only · Hold: settings</div>
+
+<div id="scrim"></div>
+<div id="sheet" role="dialog" aria-label="Settings">
+  <div class="grab"></div>
+  <h2>Settings</h2>
+  <div class="row"><input id="city" placeholder="City, e.g. London" autocapitalize="words" autocomplete="off" enterkeyhint="done"></div>
+  <div id="cityStatus"></div>
+  <div class="row"><label>Temperature</label><div class="seg" id="units"><button data-v="fahrenheit">°F</button><button data-v="celsius">°C</button></div></div>
+  <div class="row"><label>Clock</label><div class="seg" id="fmt"><button data-v="12">12h</button><button data-v="24">24h</button></div></div>
+  <div class="row"><label for="showSec">Show seconds bar</label><input type="checkbox" class="sw" id="showSec"></div>
+  <div class="row"><label for="solo">Clock only (hide everything else)</label><input type="checkbox" class="sw" id="solo"></div>
+  <div class="row"><label>Full screen</label><button id="fsBtn">Go full screen</button></div>
+  <div id="fsNote"></div>
+  <div class="row"><label for="nightAuto">Red night mode (10 pm – 7 am)</label><input type="checkbox" class="sw" id="nightAuto"></div>
+  <div class="row col"><label>Clock font</label><div id="fonts"></div></div>
+  <div class="row"><label>Accent</label><div class="dots" id="accents"></div></div>
+  <button id="done">Done</button>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = s => document.querySelector(s);
+
+  /* ---------- settings (saved on this device) ---------- */
+  const DEF = {
+    city:"", units: /^en-US|^en-LR|^my/.test(navigator.language||"en-US") ? "fahrenheit" : "celsius",
+    fmt: /^en-US/.test(navigator.language||"en-US") ? "12" : "24",
+    showSec:true, nightAuto:false, solo:false, accent:"#ff9f0a", font:"system"
+  };
+  let S = {...DEF};
+  try { Object.assign(S, JSON.parse(localStorage.getItem("aod.v2")||"{}")); } catch(e){}
+  const save = () => { try{ localStorage.setItem("aod.v2", JSON.stringify(S)); }catch(e){} };
+
+  // clock fonts: built-in iPhone fonts + a few from Google Fonts (loaded only when picked)
+  const FONTS = [
+    {id:"system",  name:"Classic", css:'-apple-system,"SF Pro Display",system-ui,sans-serif', w:200},
+    {id:"rounded", name:"Rounded", css:'ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif', w:300},
+    {id:"serif",   name:"Serif",   css:'ui-serif,"New York",Georgia,serif', w:300},
+    {id:"mono",    name:"Mono",    css:'ui-monospace,"SF Mono",Menlo,monospace', w:200},
+    {id:"outfit",  name:"Outfit",  css:'"Outfit",sans-serif', w:100, g:"Outfit:wght@100"},
+    {id:"bebas",   name:"Bebas",   css:'"Bebas Neue",sans-serif', w:400, g:"Bebas+Neue"},
+    {id:"orbitron",name:"Orbitron",css:'"Orbitron",sans-serif', w:400, g:"Orbitron:wght@400"},
+    {id:"playfair",name:"Playfair",css:'"Playfair Display",serif', w:400, g:"Playfair+Display:wght@400"},
+    {id:"pixel",   name:"Pixel",   css:'"VT323",monospace', w:400, g:"VT323"},
+    {id:"grotesk", name:"Grotesk", css:'"Space Grotesk",sans-serif', w:300, g:"Space+Grotesk:wght@300"}
+  ];
+  function loadFont(f){
+    if (!f.g || document.getElementById("gf-"+f.id)) return;
+    const l = document.createElement("link"); l.id = "gf-"+f.id; l.rel = "stylesheet";
+    l.href = "https://fonts.googleapis.com/css2?family="+f.g+"&display=swap&text=0123456789:";
+    document.head.append(l);
+  }
+  function applyFont(){
+    const f = FONTS.find(x => x.id === S.font) || FONTS[0];
+    loadFont(f);
+    document.documentElement.style.setProperty("--clockFont", f.css);
+    document.documentElement.style.setProperty("--clockWeight", f.w);
+    lastKey = ""; fit();
+    if (document.fonts) document.fonts.load(f.w+" 100px "+f.css.split(",")[0]).then(()=>{ lastKey=""; fit(); }).catch(()=>{});
+    setTimeout(()=>{ lastKey=""; fit(); }, 1500);
+    document.querySelectorAll("#fonts button").forEach(b => b.classList.toggle("on", b.dataset.f === S.font));
+  }
+
+  const ACCENTS = ["#ff9f0a","#0a84ff","#30d158","#bf5af2","#ff375f","#f2f2f2"];
+
+  /* ---------- clock ---------- */
+  const pad = n => String(n).padStart(2,"0");
+  function tick(){
+    const d = new Date(), h = d.getHours(), m = d.getMinutes(), s = d.getSeconds();
+    const h12 = S.fmt === "12";
+    $("#time").textContent = (h12 ? String(h%12||12) : pad(h)) + ":" + pad(m);
+    $("#ampm").textContent = h12 ? (h<12 ? "AM" : "PM") : "";
+    $("#date").textContent = d.toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"});
+    $("#progress").style.display = S.showSec ? "" : "none";
+    $("#progress i").style.width = (s/59*100) + "%";
+    document.body.classList.toggle("solo", S.solo);
+    document.body.classList.toggle("night", S.nightAuto && (h>=22 || h<7));
+    fit();
+    if (s === 0) drift();
+  }
+  // shift the whole face a little each minute so no pixel stays lit in one spot (OLED burn-in)
+  function drift(){
+    const x = (Math.random()-.5)*36, y = (Math.random()-.5)*56;
+    $("#content").style.transform = `translate(${x}px,${y}px)`;
+  }
+  // size the clock to fill the screen without overflowing
+  let lastKey = "";
+  function fit(){
+    const c = $("#clock"), vw = innerWidth, vh = innerHeight;
+    const land = vw > vh && vh <= 600;
+    const solo = S.solo;
+    const key = solo+":"+vw+"x"+vh+":"+$("#time").textContent.length+$("#ampm").textContent;
+    if (key === lastKey) return; lastKey = key;
+    c.style.fontSize = "100px";
+    const t = $("#time"), a = $("#ampm");
+    // reserve the AM/PM width on both sides so the digits stay centred
+    const w = t.getBoundingClientRect().width + 2 * (a.textContent && !solo ? a.getBoundingClientRect().width + 8 : 0);
+    const h = t.getBoundingClientRect().height;
+    const maxW = (land && !solo ? 0.52 : 0.94) * vw, maxH = (solo ? (land ? 0.8 : 0.45) : (land ? 0.55 : 0.34)) * vh;
+    c.style.fontSize = Math.max(48, Math.floor(100 * Math.min(maxW / w, maxH / h))) + "px";
+    // seconds bar: exactly the width of the digits, centred under them
+    $("#progress").style.width = Math.round(t.getBoundingClientRect().width) + "px";
+  }
+  addEventListener("resize", ()=>{ lastKey=""; fit(); });
+  // align ticks to the start of each second
+  (function loop(){ tick(); setTimeout(loop, 1000 - Date.now()%1000 + 5); })();
+
+  /* ---------- keep the screen on ---------- */
+  let lock = null;
+  async function wake(){
+    try { if ("wakeLock" in navigator && !lock) { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release",()=>lock=null); } } catch(e){}
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState==="visible"){ wake(); weather(); } });
+  wake();
+
+  /* ---------- weather icons (inline SVG, stroke = currentColor) ---------- */
+  const P = 'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"';
+  const SUN = `<circle cx="12" cy="12" r="4" ${P}/><path ${P} d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>`;
+  const MOON = `<path ${P} d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>`;
+  const CLOUD = `<path ${P} d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 11 3.5 3.5 0 0 0 7 18z"/>`;
+  const PART_D = `<path ${P} d="M8 3v1.2M3.8 4.8l.9.9M2 9h1.2M12.2 4.8l-.9.9"/><path ${P} d="M5.3 10.6A3.5 3.5 0 0 1 11.4 7"/><path ${P} d="M9 20h8a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 8 13.6 3.2 3.2 0 0 0 9 20z"/>`;
+  const PART_N = `<path ${P} d="M11 4.5A4.5 4.5 0 0 0 5 9.6"/><path ${P} d="M9 20h8a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 8 13.6 3.2 3.2 0 0 0 9 20z"/>`;
+  const RAIN = `<path ${P} d="M7 15h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 8 3.5 3.5 0 0 0 7 15z"/><path ${P} d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>`;
+  const SNOW = `<path ${P} d="M7 15h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 8 3.5 3.5 0 0 0 7 15z"/><path ${P} d="M8 19h.01M12 18h.01M16 19h.01M10 22h.01M14 22h.01" stroke-width="2.4"/>`;
+  const STORM = `<path ${P} d="M7 15h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 8 3.5 3.5 0 0 0 7 15z"/><path ${P} d="M12.5 15l-2 3.5h3L11.5 22"/>`;
+  const FOG = `<path ${P} d="M4 9h16M3 13h18M5 17h14"/>`;
+
+  // WMO weather codes -> [label, icon key]
+  const W = {0:["Clear","sun"],1:["Mostly clear","sun"],2:["Partly cloudy","part"],3:["Cloudy","cloud"],
+    45:["Fog","fog"],48:["Fog","fog"],51:["Light drizzle","rain"],53:["Drizzle","rain"],55:["Drizzle","rain"],
+    56:["Freezing drizzle","rain"],57:["Freezing drizzle","rain"],61:["Light rain","rain"],63:["Rain","rain"],65:["Heavy rain","rain"],
+    66:["Freezing rain","rain"],67:["Freezing rain","rain"],71:["Light snow","snow"],73:["Snow","snow"],75:["Heavy snow","snow"],77:["Snow","snow"],
+    80:["Showers","rain"],81:["Showers","rain"],82:["Heavy showers","rain"],85:["Snow showers","snow"],86:["Snow showers","snow"],
+    95:["Thunderstorm","storm"],96:["Thunderstorm","storm"],99:["Thunderstorm","storm"]};
+  function icon(code, isDay){
+    const k = (W[code]||["","cloud"])[1];
+    return ({sun: isDay?SUN:MOON, part: isDay?PART_D:PART_N, cloud:CLOUD, rain:RAIN, snow:SNOW, storm:STORM, fog:FOG})[k];
+  }
+
+  /* ---------- live weather: Open-Meteo (free, no API key) ---------- */
+  async function getJSON(url){
+    const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 10000);
+    try { const r = await fetch(url,{signal:ctl.signal}); if(!r.ok) throw new Error("http"); return await r.json(); }
+    finally { clearTimeout(t); }
+  }
+  async function geocode(name){
+    // "Paris, TX" -> search "Paris", prefer results whose region/country matches "TX"
+    const [q, hint] = name.split(",").map(s=>s.trim());
+    const g = await getJSON("https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&name="+encodeURIComponent(q));
+    const list = g.results||[];
+    if (!list.length) return null;
+    if (hint){
+      const h = hint.toLowerCase();
+      const m = list.find(r => [r.admin1,r.country,r.country_code].some(v => v && (v.toLowerCase()===h || v.toLowerCase().startsWith(h))));
+      if (m) return m;
+    }
+    return list[0];
+  }
+
+  let place = null, busy = false, lastOK = 0;
+  function msg(t){ $("#wxMsg").textContent = t; $("#wxMsg").hidden = !t; }
+
+  async function weather(force){
+    if (!S.city){ $("#wxNow").hidden = true; $("#hours").innerHTML = ""; msg("Tap here to set your city"); return; }
+    if (busy || (!force && Date.now()-lastOK < 10*60*1000)) return;
+    busy = true;
+    try{
+      if (!place || place._q !== S.city){
+        if (!lastOK) msg("Loading weather…");
+        const p = await geocode(S.city);
+        if (!p){ msg(`Couldn't find “${S.city}”. Tap to change.`); $("#wxNow").hidden = true; return; }
+        place = {...p, _q:S.city};
+      }
+      const u = S.units;
+      const w = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}`+
+        `&current=temperature_2m,apparent_temperature,weather_code,is_day`+
+        `&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min`+
+        `&temperature_unit=${u}&timezone=auto&forecast_days=2`);
+      render(w);
+      lastOK = Date.now();
+    } catch(e){
+      if (!lastOK){ msg("Can't reach the weather service right now"); $("#wxNow").hidden = true; }
+    } finally { busy = false; }
+  }
+
+  function render(w){
+    const c = w.current, r = Math.round;
+    $("#wxIcon").innerHTML = icon(c.weather_code, c.is_day);
+    $("#wxTemp").textContent = r(c.temperature_2m) + "°";
+    const label = (W[c.weather_code]||["—"])[0];
+    $("#wxCond").innerHTML = "";
+    $("#wxCond").append(label);
+    const sm = document.createElement("small");
+    sm.textContent = `${place.name} · H ${r(w.daily.temperature_2m_max[0])}° L ${r(w.daily.temperature_2m_min[0])}°`;
+    $("#wxCond").append(sm);
+    $("#wxNow").hidden = false; msg("");
+
+    // next 5 hours (times are local to the city)
+    const nowIdx = w.hourly.time.findIndex(t => t >= c.time.slice(0,13));
+    const start = nowIdx < 0 ? 0 : nowIdx + 1;
+    const box = $("#hours"); box.innerHTML = "";
+    for (let i = start; i < start+5 && i < w.hourly.time.length; i++){
+      const hr = +w.hourly.time[i].slice(11,13);
+      const lbl = S.fmt==="12" ? ((hr%12||12) + (hr<12?"a":"p")) : pad(hr);
+      const d = document.createElement("div"); d.className = "hr";
+      d.innerHTML = `<span></span><svg viewBox="0 0 24 24">${icon(w.hourly.weather_code[i], w.hourly.is_day[i])}</svg><b></b>`;
+      d.querySelector("span").textContent = lbl;
+      d.querySelector("b").textContent = r(w.hourly.temperature_2m[i]) + "°";
+      box.append(d);
+    }
+  }
+  setInterval(()=>weather(), 60*1000); // checks each minute, fetches at most every 10 minutes
+  weather(true);
+
+  /* ---------- gestures: tap = dim, long-press or tap weather = settings ---------- */
+  let pressT = null, longFired = false;
+  const face = $("#face");
+  face.addEventListener("pointerdown", e => {
+    longFired = false;
+    pressT = setTimeout(()=>{ longFired = true; openSheet(); }, 600);
+  });
+  ["pointerup","pointercancel","pointerleave"].forEach(ev => face.addEventListener(ev, ()=>clearTimeout(pressT)));
+  face.addEventListener("click", e => {
+    wake();
+    if (longFired) return;
+    if (e.target.closest("#wx") && (!S.city || $("#wxNow").hidden)) { openSheet(); return; }
+    document.body.classList.toggle("dim");
+  });
+  // double-tap: switch clock-only on/off (the two single taps cancel each other's dim)
+  face.addEventListener("dblclick", e => { e.preventDefault(); S.solo = !S.solo; save(); $("#solo").checked = S.solo; tick(); });
+  face.addEventListener("contextmenu", e => e.preventDefault());
+
+  // show the hint briefly on load
+  document.body.classList.remove("quiet");
+  setTimeout(()=>document.body.classList.add("quiet"), 6000);
+
+  /* ---------- settings sheet ---------- */
+  function seg(id, key){
+    const el = $(id);
+    const paint = () => el.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === S[key]));
+    el.addEventListener("click", e => { const b = e.target.closest("button"); if(!b) return;
+      S[key] = b.dataset.v; save(); paint(); tick(); if (key==="units"){ lastOK = 0; weather(true); } else if (key==="fmt" && lastOK){ lastOK = 0; weather(true); } });
+    paint();
+  }
+  seg("#units","units"); seg("#fmt","fmt");
+  [["#showSec","showSec"],["#nightAuto","nightAuto"],["#solo","solo"]].forEach(([id,k]) => {
+    const el = $(id); el.checked = S[k]; el.addEventListener("change", ()=>{ S[k] = el.checked; save(); tick(); });
+  });
+  const dots = $("#accents");
+  function applyAccent(){ document.documentElement.style.setProperty("--accent", S.accent);
+    dots.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.c === S.accent)); }
+  ACCENTS.forEach(c => { const b = document.createElement("button"); b.dataset.c = c; b.style.background = c; b.setAttribute("aria-label","Accent "+c);
+    b.addEventListener("click", ()=>{ S.accent = c; save(); applyAccent(); }); dots.append(b); });
+  applyAccent();
+
+  const fontBox = $("#fonts");
+  FONTS.forEach(f => {
+    loadFont(f); // load all previews (digits only, tiny)
+    const b = document.createElement("button"); b.dataset.f = f.id;
+    b.innerHTML = '<span class="pv"></span><span class="nm"></span>';
+    b.querySelector(".pv").textContent = "12:34";
+    b.querySelector(".pv").style.fontFamily = f.css; b.querySelector(".pv").style.fontWeight = f.w;
+    b.querySelector(".nm").textContent = f.name;
+    b.addEventListener("click", ()=>{ S.font = f.id; save(); applyFont(); });
+    fontBox.append(b);
+  });
+  applyFont();
+
+  /* ---------- full screen ---------- */
+  const root = document.documentElement;
+  const canFS = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  const isFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  function fsLabel(){
+    const b = $("#fsBtn");
+    if (standalone){ b.textContent = "On"; b.disabled = true;
+      $("#fsNote").textContent = "Running from your Home Screen, so Safari's bars are already hidden."; return; }
+    b.textContent = isFS() ? "Exit full screen" : "Go full screen";
+    $("#fsNote").textContent = canFS ? "" :
+      "iPhone Safari can't hide its bars from a web page. For true full screen: tap Share → Add to Home Screen, then open it from the new icon. This also turns on Clock only.";
+  }
+  $("#fsBtn").addEventListener("click", async () => {
+    if (!canFS){ S.solo = true; save(); $("#solo").checked = true; tick(); fsLabel(); return; }
+    try{
+      if (isFS()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else { await (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+             S.solo = true; save(); $("#solo").checked = true; tick(); closeSheet(); }
+    }catch(e){}
+    fsLabel();
+  });
+  ["fullscreenchange","webkitfullscreenchange"].forEach(ev => document.addEventListener(ev, ()=>{ lastKey=""; fit(); fsLabel(); }));
+
+  function openSheet(){
+    fsLabel();
+    $("#city").value = S.city; $("#cityStatus").textContent = place && S.city ? "Showing: "+[place.name,place.admin1,place.country].filter(Boolean).join(", ") : "";
+    document.body.classList.add("open");
+  }
+  function closeSheet(){
+    const v = $("#city").value.trim();
+    if (v !== S.city){ S.city = v; save(); place = null; lastOK = 0; weather(true); }
+    document.body.classList.remove("open"); $("#city").blur();
+  }
+  $("#done").addEventListener("click", closeSheet);
+  $("#scrim").addEventListener("click", closeSheet);
+  $("#city").addEventListener("keydown", e => { if (e.key === "Enter") closeSheet(); });
+})();
+</script>
+</body>
+</html>
