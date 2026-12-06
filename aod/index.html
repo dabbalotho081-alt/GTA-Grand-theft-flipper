@@ -33,7 +33,7 @@
   #time{display:inline-block;font-size:1em;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
   #ampm{position:absolute;left:100%;top:1em;font-size:.16em;font-family:-apple-system,system-ui,sans-serif;font-weight:500;color:var(--dim);margin-left:.4em;letter-spacing:.05em}
   #ampm:empty{display:none}
-  #progress{width:min(62vw,340px);transition:width .3s;height:3px;border-radius:3px;background:var(--faint);overflow:hidden;margin-top:6px}
+  #progress{margin-left:auto;margin-right:auto;width:min(62vw,340px);transition:width .3s;height:3px;border-radius:3px;background:var(--faint);overflow:hidden;margin-top:6px}
   #progress i{display:block;height:100%;width:0;background:var(--accent);transition:width 1s linear}
 
   /* weather */
@@ -68,7 +68,12 @@
   #bgs button{flex:none;width:54px;height:96px;border-radius:12px;border:2px solid #3a3a3c;position:relative;overflow:hidden;
     background-size:cover;background-position:center;color:#fff;font-size:11px;font-weight:600;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px}
   #bgs button.on{border-color:var(--accent)}
-  #shadeRow input{flex:1;accent-color:var(--accent)}
+  #shadeRow input, .slider input{flex:1;accent-color:var(--accent)}
+  .slider output{min-width:44px;text-align:right;color:#8e8e93;font-size:14px;font-variant-numeric:tabular-nums}
+  #date, #wx{zoom:var(--infoZoom,1)}
+  #wx{max-width:calc(94vw / var(--infoZoom,1))}
+  #wxNow{flex-wrap:wrap;row-gap:2px}
+  body.bigtext #wxCond{flex-basis:100%;text-align:center}
   body.solo #date, body.solo #progress, body.solo #wx, body.solo #hint, body.solo #ampm{display:none !important}
   #fsNote{font-size:13px;color:#8e8e93;line-height:1.4}
   #fsBtn{background:#2c2c2e;color:#f2f2f2;border:0;border-radius:9px;padding:8px 14px;font-size:14px;font-weight:600;flex:none}
@@ -161,6 +166,8 @@
   <div id="cityStatus"></div>
   <div class="row"><label>Temperature</label><div class="seg" id="units"><button data-v="fahrenheit">°F</button><button data-v="celsius">°C</button></div></div>
   <div class="row"><label>Clock</label><div class="seg" id="fmt"><button data-v="12">12h</button><button data-v="24">24h</button></div></div>
+  <div class="row slider"><label for="clockSize">Clock size</label><input type="range" id="clockSize" min="30" max="100" step="5"><output id="clockSizeV"></output></div>
+  <div class="row slider"><label for="infoSize">Text size</label><input type="range" id="infoSize" min="70" max="150" step="10"><output id="infoSizeV"></output></div>
   <div class="row"><label for="showSec">Show seconds bar</label><input type="checkbox" class="sw" id="showSec"></div>
   <div class="row"><label for="showWx">Show weather</label><input type="checkbox" class="sw" id="showWx"></div>
   <div class="row"><label for="solo">Clock only (hide everything else)</label><input type="checkbox" class="sw" id="solo"></div>
@@ -184,7 +191,7 @@
   const DEF = {
     city:"", units: /^en-US|^en-LR|^my/.test(navigator.language||"en-US") ? "fahrenheit" : "celsius",
     fmt: /^en-US/.test(navigator.language||"en-US") ? "12" : "24",
-    showSec:true, nightAuto:false, solo:false, showWx:true, bg:"black", shade:30, accent:"#ff9f0a", font:"system"
+    showSec:true, nightAuto:false, solo:false, showWx:true, bg:"black", shade:30, clockSize:100, infoSize:100, accent:"#ff9f0a", font:"system"
   };
   let S = {...DEF};
   try { Object.assign(S, JSON.parse(localStorage.getItem("aod.v2")||"{}")); } catch(e){}
@@ -249,7 +256,7 @@
     const c = $("#clock"), vw = innerWidth, vh = innerHeight;
     const land = vw > vh && vh <= 600;
     const solo = S.solo, side = land && !solo && S.showWx;
-    const key = solo+":"+side+":"+vw+"x"+vh+":"+$("#time").textContent.length+$("#ampm").textContent;
+    const key = S.clockSize+":"+solo+":"+side+":"+vw+"x"+vh+":"+$("#time").textContent.length+$("#ampm").textContent;
     if (key === lastKey) return; lastKey = key;
     c.style.fontSize = "100px";
     const t = $("#time"), a = $("#ampm");
@@ -257,7 +264,7 @@
     const w = t.getBoundingClientRect().width + 2 * (a.textContent && !solo ? a.getBoundingClientRect().width + 8 : 0);
     const h = t.getBoundingClientRect().height;
     const maxW = (side ? 0.52 : 0.94) * vw, maxH = (solo ? (land ? 0.8 : 0.45) : (land ? (side ? 0.55 : 0.6) : 0.34)) * vh;
-    c.style.fontSize = Math.max(48, Math.floor(100 * Math.min(maxW / w, maxH / h))) + "px";
+    c.style.fontSize = Math.max(32, Math.floor(100 * Math.min(maxW / w, maxH / h) * S.clockSize / 100)) + "px";
     // seconds bar: exactly the width of the digits, centred under them
     $("#progress").style.width = Math.round(t.getBoundingClientRect().width) + "px";
   }
@@ -475,6 +482,17 @@
     };
     img.src = url; e.target.value = "";
   });
+  // size sliders
+  function applySizes(){
+    document.documentElement.style.setProperty("--infoZoom", S.infoSize/100);
+    document.body.classList.toggle("bigtext", S.infoSize > 120);
+    $("#clockSize").value = S.clockSize; $("#clockSizeV").textContent = S.clockSize + "%";
+    $("#infoSize").value = S.infoSize;   $("#infoSizeV").textContent = S.infoSize + "%";
+    lastKey = ""; fit();
+  }
+  $("#clockSize").addEventListener("input", e => { S.clockSize = +e.target.value; save(); applySizes(); });
+  $("#infoSize").addEventListener("input",  e => { S.infoSize  = +e.target.value; save(); applySizes(); });
+  applySizes();
   $("#shade").addEventListener("input", e => { S.shade = +e.target.value; save(); applyBg(); });
   applyBg();
 
