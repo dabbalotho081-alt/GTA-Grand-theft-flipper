@@ -272,6 +272,19 @@
   // align ticks to the start of each second
   (function loop(){ tick(); setTimeout(loop, 1000 - Date.now()%1000 + 5); })();
 
+  /* ---------- auto-update: reload when a newer version is published ---------- */
+  const BUILD = "2026-12-06c";
+  async function checkUpdate(){
+    try{
+      const r = await fetch(location.pathname + "?v=" + Date.now(), {cache:"no-store"});
+      const t = await r.text(); const m = t.match(/const BUILD = "([^"]+)"/);
+      if (m && m[1] !== BUILD) location.replace(location.pathname + "?v=" + m[1]);
+    }catch(e){}
+  }
+  setInterval(checkUpdate, 10*60*1000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState==="visible") checkUpdate(); });
+  setTimeout(checkUpdate, 3000);
+
   /* ---------- keep the screen on ---------- */
   let lock = null;
   async function wake(){
