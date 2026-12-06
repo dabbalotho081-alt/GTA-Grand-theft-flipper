@@ -124,6 +124,51 @@
   #sheet{max-height:92vh;overflow-y:auto}
   #done{width:100%;margin-top:14px;background:var(--accent);color:#000;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:600}
   body.night #done{background:#ff9f0a}
+
+  /* ---------- chess clock ---------- */
+  #chess{position:fixed;inset:0;z-index:50;background:#000;display:none;flex-direction:column;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  body.chess #chess{display:flex}
+  body.chess #face, body.chess #hint{visibility:hidden}
+  .cside{flex:1;margin:8px;border-radius:26px;background:#1c1c1e;color:#8e8e93;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;position:relative;transition:background .15s,color .15s;cursor:pointer;min-height:0}
+  #cTop{transform:rotate(180deg)}
+  .cside.run{background:var(--accent);color:#000}
+  .cside.low.run{background:#ff453a;color:#fff}
+  .cside.flag{background:#8e1b14;color:#fff}
+  .ctime{font-size:min(22vw,13vh);font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:-.03em;line-height:1;
+    font-family:var(--clockFont);font-weight:var(--clockWeight)}
+  .cmeta{position:absolute;bottom:16px;font-size:14px;font-weight:600;opacity:.75}
+  .cflag{position:absolute;top:16px;font-size:15px;font-weight:700;letter-spacing:.06em;display:none}
+  .cside.flag .cflag{display:block}
+  #cBar{display:flex;align-items:center;justify-content:center;gap:14px;padding:2px 0}
+  #cBar button{width:52px;height:52px;border-radius:50%;border:0;background:#2c2c2e;color:#f2f2f2;display:flex;align-items:center;justify-content:center}
+  #cBar button svg{width:24px;height:24px}
+  #cSetup{position:absolute;inset:0;background:rgba(0,0,0,.82);display:none;align-items:center;justify-content:center;z-index:2;
+    padding:20px;-webkit-user-select:auto;user-select:auto}
+  #chess.setup #cSetup{display:flex}
+  #cPanel{background:#1c1c1e;border-radius:20px;padding:20px;width:min(420px,100%);max-height:100%;overflow-y:auto;color:#f2f2f2}
+  #cPanel h2{font-size:20px;margin-bottom:14px}
+  #cPresets{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+  #cPresets button{background:#2c2c2e;border:2px solid transparent;color:#f2f2f2;border-radius:10px;padding:10px 0;font-size:15px;font-weight:600}
+  #cPresets button small{display:block;font-size:10px;color:#8e8e93;font-weight:500;margin-top:2px}
+  #cPresets button.on{border-color:var(--accent)}
+  .cgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:10px}
+  .cgrid label{font-size:12px;color:#8e8e93;display:flex;flex-direction:column;gap:5px}
+  .cgrid input{background:#2c2c2e;border:0;border-radius:10px;color:#fff;font-size:20px;padding:10px;text-align:center;width:100%;font-variant-numeric:tabular-nums}
+  #cOdds{margin:6px 0 10px}
+  #cBlackRow{display:none}
+  #chess.odds #cBlackRow{display:grid}
+  .csub{font-size:13px;color:#8e8e93;margin:4px 0 6px}
+  #cStart{width:100%;margin-top:8px;background:var(--accent);color:#000;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:600}
+  #cExit2{width:100%;margin-top:8px;background:#2c2c2e;color:#f2f2f2;border:0;border-radius:12px;padding:12px;font-size:16px;font-weight:600}
+  #chessBtn{background:#2c2c2e;color:#f2f2f2;border:0;border-radius:9px;padding:8px 14px;font-size:14px;font-weight:600;flex:none}
+  @media (orientation:landscape){
+    #chess{flex-direction:row}
+    #cTop{transform:none}
+    #cBar{flex-direction:column}
+    .ctime{font-size:min(15vw,26vh)}
+  }
 </style>
 </head>
 <body class="quiet">
@@ -158,6 +203,38 @@
 </div>
 <div id="hint">Tap to dim · Double-tap: clock only · Hold: settings</div>
 
+
+<div id="chess" aria-label="Chess clock">
+  <div class="cside" id="cTop"><div class="cflag">TIME</div><div class="ctime">5:00</div><div class="cmeta"></div></div>
+  <div id="cBar">
+    <button id="cPause" aria-label="Pause"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+    <button id="cReset" aria-label="Reset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button>
+    <button id="cSet" aria-label="Game time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg></button>
+    <button id="cSound" aria-label="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+    <button id="cExit" aria-label="Back to clock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="cside" id="cBot"><div class="cflag">TIME</div><div class="ctime">5:00</div><div class="cmeta"></div></div>
+
+  <div id="cSetup"><div id="cPanel">
+    <h2>Game time</h2>
+    <div id="cPresets"></div>
+    <div class="csub" id="cWhiteLbl">Custom</div>
+    <div class="cgrid">
+      <label>Minutes<input id="cMin" type="number" inputmode="numeric" min="0" max="600"></label>
+      <label>Seconds<input id="cSec" type="number" inputmode="numeric" min="0" max="59"></label>
+      <label>+ Increment (s)<input id="cInc" type="number" inputmode="numeric" min="0" max="600"></label>
+    </div>
+    <div class="row" id="cOdds"><label for="cOddsSw">Different time for each player</label><input type="checkbox" class="sw" id="cOddsSw"></div>
+    <div class="csub" id="cBlackRow2" hidden>Top player</div>
+    <div class="cgrid" id="cBlackRow">
+      <label>Top: min<input id="cMin2" type="number" inputmode="numeric" min="0" max="600"></label>
+      <label>Top: sec<input id="cSec2" type="number" inputmode="numeric" min="0" max="59"></label>
+      <label>Top: + inc<input id="cInc2" type="number" inputmode="numeric" min="0" max="600"></label>
+    </div>
+    <button id="cStart">Set clock</button>
+    <button id="cExit2">Back to clock</button>
+  </div></div>
+</div>
 <div id="scrim"></div>
 <div id="sheet" role="dialog" aria-label="Settings">
   <div class="grab"></div>
@@ -171,6 +248,7 @@
   <div class="row"><label for="showSec">Show seconds bar</label><input type="checkbox" class="sw" id="showSec"></div>
   <div class="row"><label for="showWx">Show weather</label><input type="checkbox" class="sw" id="showWx"></div>
   <div class="row"><label for="solo">Clock only (hide everything else)</label><input type="checkbox" class="sw" id="solo"></div>
+  <div class="row"><label>Chess clock</label><button id="chessBtn">Open chess clock</button></div>
   <div class="row"><label>Full screen</label><button id="fsBtn">Go full screen</button></div>
   <div id="fsNote"></div>
   <div class="row"><label for="nightAuto">Red night mode (10 pm – 7 am)</label><input type="checkbox" class="sw" id="nightAuto"></div>
@@ -273,7 +351,7 @@
   (function loop(){ tick(); setTimeout(loop, 1000 - Date.now()%1000 + 5); })();
 
   /* ---------- auto-update: reload when a newer version is published ---------- */
-  const BUILD = "2026-12-06c";
+  const BUILD = "2026-12-06d";
   async function checkUpdate(){
     try{
       const r = await fetch(location.pathname + "?v=" + Date.now(), {cache:"no-store"});
@@ -559,6 +637,135 @@
   $("#done").addEventListener("click", closeSheet);
   $("#scrim").addEventListener("click", closeSheet);
   $("#city").addEventListener("keydown", e => { if (e.key === "Enter") closeSheet(); });
+
+  /* ---------- chess clock ---------- */
+  (function(){
+    const CH = $("#chess");
+    const PRESETS = [[1,0,"Bullet"],[2,1,"Bullet"],[3,0,"Blitz"],[3,2,"Blitz"],[5,0,"Blitz"],[5,3,"Blitz"],[10,0,"Rapid"],[10,5,"Rapid"],[15,10,"Rapid"],[30,0,"Classical"],[60,0,"Classical"],[90,30,"Classical"]];
+    let C = {m:5,s:0,inc:0, odds:false, m2:5,s2:0,inc2:0, sound:true};
+    try { Object.assign(C, JSON.parse(localStorage.getItem("aod.chess")||"{}")); } catch(e){}
+    const saveC = () => { try{ localStorage.setItem("aod.chess", JSON.stringify(C)); }catch(e){} };
+
+    // side 0 = bottom, side 1 = top
+    const el = [$("#cBot"), $("#cTop")];
+    let rem = [0,0], inc = [0,0], moves = [0,0], active = -1, paused = false, flagged = -1, last = 0, raf = 0, warned = [false,false];
+
+    function setup(){
+      rem[0] = (C.m*60 + C.s)*1000; inc[0] = C.inc*1000;
+      if (C.odds){ rem[1] = (C.m2*60 + C.s2)*1000; inc[1] = C.inc2*1000; } else { rem[1] = rem[0]; inc[1] = inc[0]; }
+      moves = [0,0]; active = -1; paused = false; flagged = -1; warned = [false,false];
+      cancelAnimationFrame(raf); draw();
+    }
+    function fmt(ms){
+      ms = Math.max(0, ms);
+      if (ms < 10000) return (Math.floor(ms/100)/10).toFixed(1);       // 9.7
+      const t = Math.ceil(ms/1000), h = Math.floor(t/3600), m = Math.floor(t%3600/60), s = t%60;
+      return h ? `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}` : `${m}:${String(s).padStart(2,"0")}`;
+    }
+    function draw(){
+      for (let i=0;i<2;i++){
+        const e = el[i];
+        e.querySelector(".ctime").textContent = fmt(rem[i]);
+        const low = rem[i] < Math.min(20000, ((i? (C.odds?C.m2*60+C.s2:C.m*60+C.s) : C.m*60+C.s)*1000)*0.1 + 1);
+        e.classList.toggle("run", active===i && !paused && flagged<0);
+        e.classList.toggle("low", low);
+        e.classList.toggle("flag", flagged===i);
+        const incTxt = inc[i] ? ` · +${inc[i]/1000}s` : "";
+        e.querySelector(".cmeta").textContent = `Moves: ${moves[i]}${incTxt}` + (active<0 && flagged<0 && !paused ? " · tap to start" : "") + (paused && flagged<0 ? " · paused" : "");
+      }
+      $("#cPause").style.opacity = active<0 || flagged>=0 ? .4 : 1;
+      $("#cPause").innerHTML = paused
+        ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+      $("#cSound .wave").style.display = C.sound ? "" : "none";
+    }
+    function loop(now){
+      if (active < 0 || paused || flagged >= 0) return;
+      rem[active] -= now - last; last = now;
+      if (rem[active] <= 10000 && !warned[active]){ warned[active] = true; beep(880, .08); }
+      if (rem[active] <= 0){ rem[active] = 0; flagged = active; beep(440, .6); draw(); return; }
+      draw(); raf = requestAnimationFrame(loop);
+    }
+
+    // sound (Web Audio; starts on first tap)
+    let ac = null;
+    function beep(f, d){
+      if (!C.sound) return;
+      try{
+        ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.frequency.value = f; o.type = "sine"; g.gain.setValueAtTime(.18, ac.currentTime);
+        g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + d);
+        o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+      }catch(e){}
+    }
+
+    // a player taps their own side after moving -> their clock stops, the other starts
+    function press(i){
+      if (flagged >= 0 || CH.classList.contains("setup")) return;
+      if (paused){ paused = false; }
+      if (active === -1){ active = 1-i; }                    // first tap starts the opponent
+      else if (active === i){ rem[i] += inc[i]; moves[i]++; active = 1-i; warned[i] = rem[i] <= 10000; }
+      else return;                                            // tapping the waiting side does nothing
+      beep(1200, .03);
+      last = performance.now(); cancelAnimationFrame(raf); draw(); raf = requestAnimationFrame(loop);
+    }
+    el.forEach((e,i) => e.addEventListener("pointerdown", ev => { ev.preventDefault(); press(i); }));
+
+    $("#cPause").addEventListener("click", () => {
+      if (active < 0 || flagged >= 0) return;
+      paused = !paused; cancelAnimationFrame(raf);
+      if (!paused){ last = performance.now(); raf = requestAnimationFrame(loop); }
+      draw();
+    });
+    $("#cReset").addEventListener("click", setup);
+    $("#cSound").addEventListener("click", () => { C.sound = !C.sound; saveC(); draw(); });
+
+    // setup panel
+    const box = $("#cPresets");
+    PRESETS.forEach(([m,inc,name]) => {
+      const b = document.createElement("button"); b.innerHTML = `${m}${inc?` | ${inc}`:""}<small>${name}</small>`;
+      b.dataset.k = m+"|"+inc;
+      b.addEventListener("click", () => { $("#cMin").value = m; $("#cSec").value = 0; $("#cInc").value = inc; mark(); });
+      box.append(b);
+    });
+    function mark(){
+      const k = (+$("#cMin").value||0)+"|"+(+$("#cInc").value||0);
+      box.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.k === k && !(+$("#cSec").value)));
+    }
+    ["#cMin","#cSec","#cInc"].forEach(id => $(id).addEventListener("input", mark));
+    $("#cOddsSw").addEventListener("change", e => CH.classList.toggle("odds", e.target.checked));
+    function openSetup(){
+      if (active >= 0 && flagged < 0 && !paused){ paused = true; cancelAnimationFrame(raf); draw(); }
+      $("#cMin").value = C.m; $("#cSec").value = C.s; $("#cInc").value = C.inc;
+      $("#cMin2").value = C.m2; $("#cSec2").value = C.s2; $("#cInc2").value = C.inc2;
+      $("#cOddsSw").checked = C.odds; CH.classList.toggle("odds", C.odds);
+      $("#cWhiteLbl").textContent = C.odds ? "Bottom player" : "Custom";
+      mark(); CH.classList.add("setup");
+    }
+    $("#cOddsSw").addEventListener("change", e => { $("#cWhiteLbl").textContent = e.target.checked ? "Bottom player" : "Custom"; });
+    const num = (id, max) => Math.min(max, Math.max(0, Math.floor(+$(id).value || 0)));
+    $("#cStart").addEventListener("click", () => {
+      C.m = num("#cMin",600); C.s = num("#cSec",59); C.inc = num("#cInc",600);
+      C.odds = $("#cOddsSw").checked;
+      C.m2 = num("#cMin2",600); C.s2 = num("#cSec2",59); C.inc2 = num("#cInc2",600);
+      if (C.m*60+C.s === 0) C.m = 1;
+      if (C.odds && C.m2*60+C.s2 === 0) C.m2 = 1;
+      saveC(); CH.classList.remove("setup"); setup();
+    });
+    $("#cSet").addEventListener("click", openSetup);
+
+    function openChess(){ document.body.classList.remove("open"); document.body.classList.add("chess"); setup(); wake(); }
+    function exitChess(){ cancelAnimationFrame(raf); active = -1; CH.classList.remove("setup"); document.body.classList.remove("chess"); }
+    $("#chessBtn").addEventListener("click", () => { openChess(); openSetup(); });
+    $("#cExit").addEventListener("click", exitChess);
+    $("#cExit2").addEventListener("click", exitChess);
+    CH.addEventListener("contextmenu", e => e.preventDefault());
+    // keep running correctly if the phone sleeps / app is backgrounded: time keeps counting
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && active >= 0 && !paused && flagged < 0){ cancelAnimationFrame(raf); raf = requestAnimationFrame(t => { loop(t); }); }
+    });
+  })();
 })();
 </script>
 </body>
