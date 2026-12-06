@@ -57,6 +57,18 @@
   /* dim + night */
   body.dim #face{opacity:.4}
   /* clock-only: hide everything except the time */
+  body.nowx #wx{display:none !important}
+  #bg{position:fixed;inset:0;background:#000 center/cover no-repeat;transition:background 1s,opacity 1s}
+  #bg::after{content:"";position:absolute;inset:0;background:#000;opacity:var(--bgShade,0)}
+  body.dim #bg{opacity:.4}
+  body.night #bg{filter:grayscale(1) brightness(.35) sepia(1) hue-rotate(-40deg) saturate(3)}
+  body.hasbg #time, body.hasbg #wxTemp, body.hasbg #date{text-shadow:0 2px 18px rgba(0,0,0,.35)}
+  #bgs{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+  #bgs::-webkit-scrollbar{display:none}
+  #bgs button{flex:none;width:54px;height:96px;border-radius:12px;border:2px solid #3a3a3c;position:relative;overflow:hidden;
+    background-size:cover;background-position:center;color:#fff;font-size:11px;font-weight:600;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px}
+  #bgs button.on{border-color:var(--accent)}
+  #shadeRow input{flex:1;accent-color:var(--accent)}
   body.solo #date, body.solo #progress, body.solo #wx, body.solo #hint, body.solo #ampm{display:none !important}
   #fsNote{font-size:13px;color:#8e8e93;line-height:1.4}
   #fsBtn{background:#2c2c2e;color:#f2f2f2;border:0;border-radius:9px;padding:8px 14px;font-size:14px;font-weight:600;flex:none}
@@ -120,6 +132,7 @@
   <linearGradient id="gDrop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd0ff"/><stop offset="1" stop-color="#1a84ff"/></linearGradient>
   <linearGradient id="gBolt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe866"/><stop offset="1" stop-color="#ffa600"/></linearGradient>
 </defs></svg>
+<div id="bg"></div>
 <div id="face">
   <div id="content">
     <div id="left">
@@ -149,11 +162,15 @@
   <div class="row"><label>Temperature</label><div class="seg" id="units"><button data-v="fahrenheit">°F</button><button data-v="celsius">°C</button></div></div>
   <div class="row"><label>Clock</label><div class="seg" id="fmt"><button data-v="12">12h</button><button data-v="24">24h</button></div></div>
   <div class="row"><label for="showSec">Show seconds bar</label><input type="checkbox" class="sw" id="showSec"></div>
+  <div class="row"><label for="showWx">Show weather</label><input type="checkbox" class="sw" id="showWx"></div>
   <div class="row"><label for="solo">Clock only (hide everything else)</label><input type="checkbox" class="sw" id="solo"></div>
   <div class="row"><label>Full screen</label><button id="fsBtn">Go full screen</button></div>
   <div id="fsNote"></div>
   <div class="row"><label for="nightAuto">Red night mode (10 pm – 7 am)</label><input type="checkbox" class="sw" id="nightAuto"></div>
   <div class="row col"><label>Clock font</label><div id="fonts"></div></div>
+  <div class="row col"><label>Background</label><div id="bgs"></div>
+    <input type="file" id="bgFile" accept="image/*" hidden></div>
+  <div class="row" id="shadeRow"><label>Darken background</label><input type="range" id="shade" min="0" max="80" step="5"></div>
   <div class="row"><label>Accent</label><div class="dots" id="accents"></div></div>
   <button id="done">Done</button>
 </div>
@@ -167,7 +184,7 @@
   const DEF = {
     city:"", units: /^en-US|^en-LR|^my/.test(navigator.language||"en-US") ? "fahrenheit" : "celsius",
     fmt: /^en-US/.test(navigator.language||"en-US") ? "12" : "24",
-    showSec:true, nightAuto:false, solo:false, accent:"#ff9f0a", font:"system"
+    showSec:true, nightAuto:false, solo:false, showWx:true, bg:"black", shade:30, accent:"#ff9f0a", font:"system"
   };
   let S = {...DEF};
   try { Object.assign(S, JSON.parse(localStorage.getItem("aod.v2")||"{}")); } catch(e){}
@@ -216,6 +233,7 @@
     $("#progress").style.display = S.showSec ? "" : "none";
     $("#progress i").style.width = (s/59*100) + "%";
     document.body.classList.toggle("solo", S.solo);
+    document.body.classList.toggle("nowx", !S.showWx);
     document.body.classList.toggle("night", S.nightAuto && (h>=22 || h<7));
     fit();
     if (s === 0) drift();
@@ -230,15 +248,15 @@
   function fit(){
     const c = $("#clock"), vw = innerWidth, vh = innerHeight;
     const land = vw > vh && vh <= 600;
-    const solo = S.solo;
-    const key = solo+":"+vw+"x"+vh+":"+$("#time").textContent.length+$("#ampm").textContent;
+    const solo = S.solo, side = land && !solo && S.showWx;
+    const key = solo+":"+side+":"+vw+"x"+vh+":"+$("#time").textContent.length+$("#ampm").textContent;
     if (key === lastKey) return; lastKey = key;
     c.style.fontSize = "100px";
     const t = $("#time"), a = $("#ampm");
     // reserve the AM/PM width on both sides so the digits stay centred
     const w = t.getBoundingClientRect().width + 2 * (a.textContent && !solo ? a.getBoundingClientRect().width + 8 : 0);
     const h = t.getBoundingClientRect().height;
-    const maxW = (land && !solo ? 0.52 : 0.94) * vw, maxH = (solo ? (land ? 0.8 : 0.45) : (land ? 0.55 : 0.34)) * vh;
+    const maxW = (side ? 0.52 : 0.94) * vw, maxH = (solo ? (land ? 0.8 : 0.45) : (land ? (side ? 0.55 : 0.6) : 0.34)) * vh;
     c.style.fontSize = Math.max(48, Math.floor(100 * Math.min(maxW / w, maxH / h))) + "px";
     // seconds bar: exactly the width of the digits, centred under them
     $("#progress").style.width = Math.round(t.getBoundingClientRect().width) + "px";
@@ -393,7 +411,7 @@
     paint();
   }
   seg("#units","units"); seg("#fmt","fmt");
-  [["#showSec","showSec"],["#nightAuto","nightAuto"],["#solo","solo"]].forEach(([id,k]) => {
+  [["#showSec","showSec"],["#nightAuto","nightAuto"],["#solo","solo"],["#showWx","showWx"]].forEach(([id,k]) => {
     const el = $(id); el.checked = S[k]; el.addEventListener("change", ()=>{ S[k] = el.checked; save(); tick(); });
   });
   const dots = $("#accents");
@@ -402,6 +420,63 @@
   ACCENTS.forEach(c => { const b = document.createElement("button"); b.dataset.c = c; b.style.background = c; b.setAttribute("aria-label","Accent "+c);
     b.addEventListener("click", ()=>{ S.accent = c; save(); applyAccent(); }); dots.append(b); });
   applyAccent();
+
+  /* ---------- backgrounds ---------- */
+  const BGS = [
+    {id:"black",    name:"Black",    css:"#000"},
+    {id:"midnight", name:"Midnight", css:"radial-gradient(120% 80% at 50% 0%,#1b2a4a 0%,#0a1020 55%,#000 100%)"},
+    {id:"ocean",    name:"Ocean",    css:"linear-gradient(160deg,#0b3a5c 0%,#062033 50%,#01080f 100%)"},
+    {id:"dusk",     name:"Dusk",     css:"linear-gradient(180deg,#2b1b4d 0%,#6b2c5f 45%,#c2554a 80%,#e98c4a 100%)"},
+    {id:"sunset",   name:"Sunset",   css:"linear-gradient(180deg,#ff8a3d 0%,#ff4f6d 40%,#7b2a8c 75%,#1f0d3a 100%)"},
+    {id:"aurora",   name:"Aurora",   css:"radial-gradient(80% 50% at 30% 20%,rgba(48,209,140,.55),transparent 70%),radial-gradient(70% 50% at 75% 35%,rgba(110,80,255,.5),transparent 70%),linear-gradient(180deg,#04101c,#000)"},
+    {id:"forest",   name:"Forest",   css:"linear-gradient(180deg,#123524 0%,#0a1f15 55%,#020805 100%)"},
+    {id:"graphite", name:"Graphite", css:"linear-gradient(180deg,#3a3a3c 0%,#1c1c1e 60%,#0b0b0c 100%)"},
+    {id:"photo",    name:"Photo",    css:null}
+  ];
+  const getPhoto = () => { try { return localStorage.getItem("aod.photo") || ""; } catch(e){ return ""; } };
+  function applyBg(){
+    const b = BGS.find(x => x.id === S.bg) || BGS[0];
+    const photo = getPhoto();
+    const bg = $("#bg");
+    if (b.id === "photo" && photo) bg.style.background = `#000 url(${photo}) center/cover no-repeat`;
+    else bg.style.background = b.css || "#000";
+    const has = b.id !== "black" && !(b.id === "photo" && !photo);
+    document.body.classList.toggle("hasbg", has);
+    document.documentElement.style.setProperty("--bgShade", has ? S.shade/100 : 0);
+    $("#shadeRow").style.display = has ? "" : "none";
+    $("#shade").value = S.shade;
+    document.querySelectorAll("#bgs button").forEach(x => x.classList.toggle("on", x.dataset.b === S.bg));
+  }
+  const bgBox = $("#bgs");
+  BGS.forEach(b => {
+    const el = document.createElement("button"); el.dataset.b = b.id; el.textContent = b.name;
+    el.style.background = b.css || "#2c2c2e";
+    if (b.id === "photo"){ const ph = getPhoto(); if (ph) el.style.background = `url(${ph}) center/cover`; else el.textContent = "+ Photo"; }
+    el.addEventListener("click", () => {
+      if (b.id === "photo"){ $("#bgFile").click(); return; }
+      S.bg = b.id; save(); applyBg();
+    });
+    bgBox.append(el);
+  });
+  // photo: shrink it so it fits in the phone's storage, then save
+  $("#bgFile").addEventListener("change", e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const max = 1400, k = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement("canvas"); cv.width = Math.round(img.width*k); cv.height = Math.round(img.height*k);
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      let data = cv.toDataURL("image/jpeg", .8);
+      try { localStorage.setItem("aod.photo", data); }
+      catch(err){ data = cv.toDataURL("image/jpeg", .5); try { localStorage.setItem("aod.photo", data); } catch(e2){} }
+      const btn = bgBox.querySelector('[data-b="photo"]'); btn.style.background = `url(${data}) center/cover`; btn.textContent = "Photo";
+      S.bg = "photo"; save(); applyBg();
+    };
+    img.src = url; e.target.value = "";
+  });
+  $("#shade").addEventListener("input", e => { S.shade = +e.target.value; save(); applyBg(); });
+  applyBg();
 
   const fontBox = $("#fonts");
   FONTS.forEach(f => {
